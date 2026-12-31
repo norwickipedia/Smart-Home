@@ -62,8 +62,11 @@ export class SamsungTv implements TvBackend {
   serviceAppIds = new Map<string, string>(); // service id -> resolved app id, set by the server
   private workingMethod = new Map<string, string>(); // app id -> launch step that worked last time
   private loggedApps = "";
-  /** How long to wait for an app to show up after each launch attempt. */
-  verifyMs = 3000;
+  /** How long to wait for any sign the TV reacted to a launch attempt before trying another method. */
+  verifyMs = 5000;
+  /** Once the app has started, how long to let it load (big apps like Hulu take a while) before giving up. */
+  startMs = 20000;
+  private opening = new Map<string, Promise<OpenResult>>(); // app id -> launch in progress
 
   constructor(private opts: SamsungOptions) {
     this.tokenStore = new JsonStore(opts.dataDir, "tv-token.json", {});
@@ -249,13 +252,21 @@ export class SamsungTv implements TvBackend {
     }
   }
 
-  private async waitVisible(appId: string): Promise<boolean> {
-    const until = Date.now() + this.verifyMs;
-    while (Date.now() < until) {
+  /**
+   * After a launch command: "visible" once the app is on screen; "starting" if it started but is still
+   * loading when we stop waiting; "ignored" if the TV showed no reaction at all.
+   */
+  private async waitForApp(appId: string, wasRunning: boolean): Promise<"visible" | "starting" | "ignored"> {
+    const start = Date.now();
+    let started = false;
+    while (Date.now() - start < (started ? this.startMs : this.verifyMs)) {
       await new Promise((r) => setTimeout(r, 400));
-      if ((await this.appStatus(appId)) === "visible") return true;
+      const st = await this.appStatus(appId);
+      if (st === "visible") return "visible";
+      // Running when it wasn't before = the TV accepted the launch; keep waiting instead of re-launching.
+      if (st === "running" && !wasRunning) started = true;
     }
-    return false;
+    return started ? "starting" : "ignored";
   }
 
   private async restLaunch(appId: string) {
@@ -268,6 +279,15 @@ export class SamsungTv implements TvBackend {
    * so if the TV ignores one we try the next; the one that worked is remembered for next time.
    */
   async openApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult> {
+    // Extra taps while an app is still opening join the launch in progress instead of starting another.
+    const inFlight = this.opening.get(appId);
+    if (inFlight) return inFlight;
+    const p = this.doOpenApp(appId, preferred, metaTag).finally(() => this.opening.delete(appId));
+    this.opening.set(appId, p);
+    return p;
+  }
+
+  private async doOpenApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult> {
     await this.connect();
     const other: ActionType = preferred === "DEEP_LINK" ? "NATIVE_LAUNCH" : "DEEP_LINK";
     let steps: { name: string; run: () => Promise<void> }[] = [
@@ -278,7 +298,8 @@ export class SamsungTv implements TvBackend {
     const remembered = this.workingMethod.get(appId);
     if (remembered) steps = [...steps.filter((x) => x.name === remembered), ...steps.filter((x) => x.name !== remembered)];
 
-    if ((await this.appStatus(appId)) === "unsupported") {
+    const before = await this.appStatus(appId);
+    if (before === "unsupported") {
       // This TV can't report app status, so we can't verify: send the first method and hope.
       await steps[0]!.run();
       return { method: `${steps[0]!.name} (unverified)` };
@@ -290,8 +311,9 @@ export class SamsungTv implements TvBackend {
         console.warn(`[tv] ${step.name} launch of ${appId} failed: ${(err as Error).message}`);
         continue;
       }
-      if (await this.waitVisible(appId)) {
-        if (remembered !== step.name) console.log(`[tv] ${appId} opened with ${step.name}`);
+      const result = await this.waitForApp(appId, before === "running");
+      if (result !== "ignored") {
+        if (remembered !== step.name) console.log(`[tv] ${appId} opened with ${step.name}${result === "starting" ? " (still loading)" : ""}`);
         this.workingMethod.set(appId, step.name);
         return { method: step.name };
       }

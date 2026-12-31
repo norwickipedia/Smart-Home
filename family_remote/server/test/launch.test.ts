@@ -13,23 +13,30 @@ const HULU = "3201601007625";
  * A fake TV that only opens apps by one method, like real models that silently ignore the others.
  * honors: which launch it obeys; "none" ignores all; statusSupported=false means GET /applications 404s.
  */
-function fakeTv(honors: "ws:DEEP_LINK" | "ws:NATIVE_LAUNCH" | "rest" | "none", statusSupported = true) {
+function fakeTv(honors: "ws:DEEP_LINK" | "ws:NATIVE_LAUNCH" | "rest" | "none", statusSupported = true, loadMs = 0) {
   const tried: string[] = [];
   let visible = false;
+  let running = false;
+  // Real apps start (running) first and appear on screen (visible) a few seconds later.
+  const open = () => {
+    running = true;
+    if (loadMs) setTimeout(() => (visible = true), loadMs);
+    else visible = true;
+  };
   const http: Server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.url === "/api/v2/") return res.end(JSON.stringify({ device: { PowerState: "on" } }));
     if (req.url?.startsWith("/api/v2/applications/")) {
       if (req.method === "POST") {
         tried.push("rest");
-        if (honors === "rest") visible = true;
+        if (honors === "rest") open();
         return res.end("true");
       }
       if (!statusSupported) {
         res.statusCode = 404;
         return res.end("{}");
       }
-      return res.end(JSON.stringify({ id: HULU, running: visible, visible }));
+      return res.end(JSON.stringify({ id: HULU, running, visible }));
     }
     res.statusCode = 404;
     res.end("{}");
@@ -42,14 +49,14 @@ function fakeTv(honors: "ws:DEEP_LINK" | "ws:NATIVE_LAUNCH" | "rest" | "none", s
       if (m.params?.event === "ed.apps.launch") {
         const name = `ws:${m.params.data.action_type}`;
         tried.push(name);
-        if (honors === name) visible = true;
+        if (honors === name) open();
       }
     });
   });
   return new Promise<{ base: string; tried: string[]; reset: () => void; close: () => void }>((resolve) => {
     http.listen(0, () => {
       const port = (http.address() as any).port;
-      resolve({ base: `127.0.0.1:${port}`, tried, reset: () => { visible = false; tried.length = 0; }, close: () => { wss.close(); http.close(); } });
+      resolve({ base: `127.0.0.1:${port}`, tried, reset: () => { visible = false; running = false; tried.length = 0; }, close: () => { wss.close(); http.close(); } });
     });
   });
 }
@@ -63,6 +70,7 @@ afterEach(() => {
 async function tvFor(t: { base: string; close: () => void }) {
   const tv = new SamsungTv({ host: "x", mac: "", name: "FR", dataDir: mkdtempSync(join(tmpdir(), "fr-")), wsBase: `ws://${t.base}`, restBase: `http://${t.base}` });
   tv.verifyMs = 600;
+  tv.startMs = 4000;
   cleanup.push(() => { tv.stop(); t.close(); });
   return tv;
 }
@@ -90,6 +98,15 @@ describe("openApp", () => {
     const tv = await tvFor(t);
     expect(await tv.openApp(HULU, "DEEP_LINK")).toEqual({ method: "ws:NATIVE_LAUNCH" });
     expect(t.tried).toEqual(["ws:DEEP_LINK", "rest", "ws:NATIVE_LAUNCH"]);
+  });
+
+  it("waits for a slow app to load instead of re-launching it, and joins repeat taps", async () => {
+    const t = await fakeTv("ws:DEEP_LINK", true, 1500); // loads slower than verifyMs (600 in tests)
+    const tv = await tvFor(t);
+    const [a, b] = await Promise.all([tv.openApp(HULU, "DEEP_LINK"), tv.openApp(HULU, "DEEP_LINK")]);
+    expect(a).toEqual({ method: "ws:DEEP_LINK" });
+    expect(b).toEqual(a);
+    expect(t.tried).toEqual(["ws:DEEP_LINK"]);
   });
 
   it("throws when the TV ignores every method", async () => {
