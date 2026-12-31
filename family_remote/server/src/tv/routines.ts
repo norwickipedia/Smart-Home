@@ -18,13 +18,14 @@ export const DEFAULT_ROUTINES: Record<string, Step[]> = {
   // Five Lefts reach the side menu even if Home's featured row has scrolled to a later show
   // (extra Lefts once the menu is open do nothing); then Up to Search and OK. The keyboard
   // then starts on the space bar.
+  // Spaced about 0.8 s apart: Disney+ drops presses that arrive while its menu is still animating.
   disney: [
     { key: "KEY_LEFT", waitMs: 300 },
-    { key: "KEY_LEFT", waitMs: 450 },
-    { key: "KEY_LEFT", waitMs: 450 },
-    { key: "KEY_LEFT", waitMs: 450 },
-    { key: "KEY_LEFT", waitMs: 450 },
-    { key: "KEY_UP", waitMs: 900 },
-    { key: "KEY_ENTER", waitMs: 900 },
+    { key: "KEY_LEFT", waitMs: 800 },
+    { key: "KEY_LEFT", waitMs: 800 },
+    { key: "KEY_LEFT", waitMs: 800 },
+    { key: "KEY_LEFT", waitMs: 800 },
+    { key: "KEY_UP", waitMs: 1200 },
+    { key: "KEY_ENTER", waitMs: 1000 },
   ],
 };

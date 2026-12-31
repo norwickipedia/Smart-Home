@@ -89,7 +89,8 @@ export function planKeystrokes(layout: KeyboardLayout, text: string): string[] {
     while (queue.length) {
       const at = queue.shift()!;
       if (at[0] === to[0] && at[1] === to[1]) break;
-      for (const dir of ["KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT"]) {
+      // Down/sideways before Up: among equally short routes, prefer ones that stay in the letter grid.
+      for (const dir of ["KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_UP"]) {
         const next = move(at[0], at[1], dir);
         if (next && !prev.has(id(next))) {
           prev.set(id(next), { at, dir });
