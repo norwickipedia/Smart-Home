@@ -12,7 +12,7 @@ import { Favorites } from "./favorites.js";
 import { checkServiceCall, ServiceNotAllowedError, type HomeBackend } from "./home/entities.js";
 import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
 import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
-import { SERVICES, getService, resolveAppId, type InstalledApp } from "./tv/apps.js";
+import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, type ResolvedApp } from "./tv/apps.js";
 import { planLaunch } from "./tv/deeplink.js";
 import type { Sports } from "./sports/espn.js";
 import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
@@ -29,6 +29,8 @@ export interface AppDeps {
   catalogIsSample: boolean;
   watchmode: Watchmode | null;
   sports: Sports;
+  /** From the tv_app_ids option. */
+  appOverrides?: Record<string, string>;
 }
 
 export async function buildApp(deps: AppDeps) {
@@ -45,14 +47,33 @@ export async function buildApp(deps: AppDeps) {
   // ---------- installed apps on the TV (resolved lazily, refreshed hourly) ----------
   let installed: InstalledApp[] | null = null;
   let installedAt = 0;
-  const appIdFor = async (serviceId: string): Promise<string | null> => {
+  const refreshInstalled = async () => {
+    installed = (await deps.tv.installedApps().catch(() => null)) ?? installed;
+    installedAt = Date.now();
+  };
+  const appFor = async (serviceId: string): Promise<ResolvedApp | null> => {
     const svc = getService(serviceId);
     if (!svc) return null;
-    if (!installed || Date.now() - installedAt > 3600_000) {
-      installed = (await deps.tv.installedApps().catch(() => null)) ?? installed;
-      installedAt = Date.now();
+    if (!installed || Date.now() - installedAt > 3600_000) await refreshInstalled();
+    return resolveApp(svc, installed, deps.appOverrides ?? {});
+  };
+  /** Open a service's app, confirming it came up; a clear error if the TV ignores it. */
+  const openService = async (serviceId: string, contentId: string | null = null) => {
+    const svc = getService(serviceId)!;
+    let app = await appFor(svc.id);
+    if (!app) {
+      await refreshInstalled();
+      app = await appFor(svc.id);
     }
-    return resolveAppId(svc, installed);
+    if (!app) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
+    const plan = planLaunch(svc.id, app.appId, contentId, actionTypeFor(app.appType));
+    try {
+      const res = await deps.tv.openApp(plan.launch.appId, plan.launch.actionType, plan.launch.metaTag);
+      return { plan, method: res.method };
+    } catch {
+      installedAt = 0; // re-read the TV's app list next time
+      throw new Error(`The TV didn't open ${svc.name}. An admin can check Remote → TV apps.`);
+    }
   };
 
   // ---------- auth ----------
@@ -239,10 +260,8 @@ export async function buildApp(deps: AppDeps) {
         const svc = getService(String(b.service ?? ""));
         if (!svc) throw new BadRequest("Unknown service");
         await ensureOn();
-        const appId = await appIdFor(svc.id);
-        if (!appId) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
-        await deps.tv.launch({ appId, actionType: "DEEP_LINK" });
-        return { ok: true, service: svc.id };
+        const { method } = await openService(svc.id);
+        return { ok: true, service: svc.id, method };
       }),
     );
     api.post(
@@ -253,17 +272,27 @@ export async function buildApp(deps: AppDeps) {
         const mediaType: MediaType = b.mediaType === "movie" ? "movie" : "tv";
         const tmdbId = Number(b.tmdbId);
         await ensureOn();
-        const appId = await appIdFor(svc.id);
-        if (!appId) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
         let contentId: string | null = null;
         if (deps.watchmode?.enabled && Number.isFinite(tmdbId)) {
           contentId = (await deps.watchmode.contentIds(mediaType, tmdbId).catch(() => ({}) as Record<string, string>))[svc.id] ?? null;
         }
-        const plan = planLaunch(svc.id, appId, contentId);
-        await deps.tv.launch(plan.launch);
+        const { plan } = await openService(svc.id, contentId);
         return { ok: true, mode: plan.mode, service: svc.id, title: String(b.title ?? "") };
       }),
     );
+
+    // Admin diagnostics: what the TV reports as installed, and which app each service maps to.
+    api.get("/api/tv/apps", { preHandler: requireAdmin }, async () => {
+      await refreshInstalled();
+      const services = deps.services
+        .map((id) => getService(id))
+        .filter((s) => s !== undefined)
+        .map((s) => {
+          const r = resolveApp(s!, installed, deps.appOverrides ?? {});
+          return { service: s!.id, name: s!.name, appId: r?.appId ?? null, source: r?.source ?? null, appType: r?.appType ?? null };
+        });
+      return { installed: installed ?? [], listed: installed !== null, services };
+    });
 
     async function ensureOn() {
       if (deps.tv.status().power !== "on") await deps.tv.powerOn();

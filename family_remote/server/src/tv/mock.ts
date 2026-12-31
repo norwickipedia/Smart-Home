@@ -1,9 +1,11 @@
 import { SERVICES, type InstalledApp } from "./apps.js";
-import type { LaunchRequest, TvBackend, TvStatus } from "./types.js";
+import type { ActionType, LaunchRequest, OpenResult, TvBackend, TvStatus } from "./types.js";
 
 /** Fake TV for development (MOCK_TV=1, or when no tv_host is set). Records every command. */
 export class MockTv implements TvBackend {
   log: { type: string; [k: string]: unknown }[] = [];
+  /** Tests: make the fake TV ignore app launches. */
+  refuseLaunch = false;
   private s: TvStatus = { configured: false, power: "on", pairing: "paired", name: "Demo TV (mock)", model: "Mock", currentService: null };
   private listeners: ((s: TvStatus) => void)[] = [];
 
@@ -41,6 +43,11 @@ export class MockTv implements TvBackend {
     this.log.push({ type: "launch", ...req });
     this.s.currentService = SERVICES.find((s) => s.tizenAppIds.includes(req.appId))?.id ?? null;
     this.emit();
+  }
+  async openApp(appId: string, actionType: ActionType, metaTag?: string): Promise<OpenResult> {
+    if (this.refuseLaunch) throw new Error("The TV didn't open the app");
+    await this.launch({ appId, actionType, ...(metaTag ? { metaTag } : {}) });
+    return { method: `ws:${actionType}` };
   }
   async installedApps(): Promise<InstalledApp[]> {
     return SERVICES.map((s) => ({ appId: s.tizenAppIds[0]!, name: s.name }));

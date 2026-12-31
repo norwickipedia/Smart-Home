@@ -1,7 +1,7 @@
 import WebSocket from "ws";
 import { JsonStore } from "../store.js";
 import type { InstalledApp } from "./apps.js";
-import type { LaunchRequest, PairingState, TvBackend, TvStatus } from "./types.js";
+import type { ActionType, LaunchRequest, OpenResult, PairingState, TvBackend, TvStatus } from "./types.js";
 import { sendMagicPacket } from "./wol.js";
 
 /** Builders for Tizen remote-control channel messages (exported for tests). */
@@ -60,6 +60,10 @@ export class SamsungTv implements TvBackend {
   private wsBase: string;
   private restBase: string;
   serviceAppIds = new Map<string, string>(); // service id -> resolved app id, set by the server
+  private workingMethod = new Map<string, string>(); // app id -> launch step that worked last time
+  private loggedApps = "";
+  /** How long to wait for an app to show up after each launch attempt. */
+  verifyMs = 3000;
 
   constructor(private opts: SamsungOptions) {
     this.tokenStore = new JsonStore(opts.dataDir, "tv-token.json", {});
@@ -138,6 +142,7 @@ export class SamsungTv implements TvBackend {
       const token = this.tokenStore.get().token;
       const url = `${this.wsBase}/api/v2/channels/samsung.remote.control?name=${encodeURIComponent(name)}${token ? `&token=${token}` : ""}`;
       this.pairing = token ? "connecting" : "waiting_for_approval";
+      console.log(token ? "[tv] connecting with the saved approval token" : "[tv] no saved approval yet: the TV will ask to Allow 'Family Remote'");
       this.emit();
       // The TV uses a self-signed certificate on its LAN-only port 8002.
       const ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: 5000 });
@@ -159,7 +164,11 @@ export class SamsungTv implements TvBackend {
           return;
         }
         if (m.event === "ms.channel.connect") {
-          if (m.data?.token) this.tokenStore.set({ token: String(m.data.token) });
+          const newToken = m.data?.token ? String(m.data.token) : null;
+          if (newToken && newToken !== token) {
+            this.tokenStore.set({ token: newToken });
+            console.log("[tv] approved; saved the TV's token so it won't ask again");
+          }
           this.pairing = "paired";
           this.power = "on";
           this.emit();
@@ -174,7 +183,12 @@ export class SamsungTv implements TvBackend {
           finish(new Error("Pairing timed out on the TV"));
         } else if (m.event === "ed.installedApp.get") {
           const list = (m.data?.data ?? []) as { appId: string; name: string }[];
-          this.appsCache = list.map((a) => ({ appId: String(a.appId), name: String(a.name) }));
+          this.appsCache = list.map((a: any) => ({ appId: String(a.appId), name: String(a.name), appType: a.app_type != null ? Number(a.app_type) : undefined }));
+          const summary = this.appsCache.map((a) => `${a.name} → ${a.appId} (type ${a.appType ?? "?"})`).join(", ");
+          if (summary !== this.loggedApps) {
+            this.loggedApps = summary;
+            console.log(`[tv] apps installed on the TV: ${summary || "(the TV didn't list any)"}`);
+          }
           for (const w of this.appsWaiters.splice(0)) w(this.appsCache);
         }
       });
@@ -219,6 +233,72 @@ export class SamsungTv implements TvBackend {
   }
   launch(req: LaunchRequest) {
     return this.sendRaw(msg.launch(req));
+  }
+
+  /** "visible" (on screen), "running" (in background), "stopped", or "unsupported" (TV can't tell us). */
+  async appStatus(appId: string): Promise<"visible" | "running" | "stopped" | "unsupported"> {
+    try {
+      const res = await fetch(`${this.restBase}/api/v2/applications/${encodeURIComponent(appId)}`, { signal: AbortSignal.timeout(1500) });
+      if (!res.ok) return "unsupported";
+      const body: any = await res.json();
+      if (body?.visible === true) return "visible";
+      if (body?.visible === undefined && body?.running === true) return "visible"; // older models only report running
+      return body?.running ? "running" : "stopped";
+    } catch {
+      return "unsupported";
+    }
+  }
+
+  private async waitVisible(appId: string): Promise<boolean> {
+    const until = Date.now() + this.verifyMs;
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 400));
+      if ((await this.appStatus(appId)) === "visible") return true;
+    }
+    return false;
+  }
+
+  private async restLaunch(appId: string) {
+    const res = await fetch(`${this.restBase}/api/v2/applications/${encodeURIComponent(appId)}`, { method: "POST", signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`TV answered ${res.status}`);
+  }
+
+  /**
+   * Open an app and check it actually came up. Tizen models differ in which launch method they honor,
+   * so if the TV ignores one we try the next; the one that worked is remembered for next time.
+   */
+  async openApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult> {
+    await this.connect();
+    const other: ActionType = preferred === "DEEP_LINK" ? "NATIVE_LAUNCH" : "DEEP_LINK";
+    let steps: { name: string; run: () => Promise<void> }[] = [
+      { name: `ws:${preferred}`, run: () => this.sendRaw(msg.launch({ appId, actionType: preferred, metaTag })) },
+      { name: "rest", run: () => this.restLaunch(appId) },
+      { name: `ws:${other}`, run: () => this.sendRaw(msg.launch({ appId, actionType: other, metaTag })) },
+    ];
+    const remembered = this.workingMethod.get(appId);
+    if (remembered) steps = [...steps.filter((x) => x.name === remembered), ...steps.filter((x) => x.name !== remembered)];
+
+    if ((await this.appStatus(appId)) === "unsupported") {
+      // This TV can't report app status, so we can't verify: send the first method and hope.
+      await steps[0]!.run();
+      return { method: `${steps[0]!.name} (unverified)` };
+    }
+    for (const step of steps) {
+      try {
+        await step.run();
+      } catch (err) {
+        console.warn(`[tv] ${step.name} launch of ${appId} failed: ${(err as Error).message}`);
+        continue;
+      }
+      if (await this.waitVisible(appId)) {
+        if (remembered !== step.name) console.log(`[tv] ${appId} opened with ${step.name}`);
+        this.workingMethod.set(appId, step.name);
+        return { method: step.name };
+      }
+      console.warn(`[tv] the TV ignored ${step.name} for ${appId}`);
+    }
+    this.appsCache = null; // re-read the TV's app list next time; the ID may be wrong for this model
+    throw new Error("The TV didn't open the app");
   }
 
   async installedApps(): Promise<InstalledApp[] | null> {

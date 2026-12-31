@@ -33,6 +33,7 @@ One home-screen app for the whole family:
 | `services` | The streaming services you pay for. |
 | `hulu_live_tv` | Turn on if you have **Hulu + Live TV**. Games on ESPN, ABC, FOX, CBS, NBC, TNT and similar channels then show a **Hulu** button. |
 | `sports_leagues` | Which leagues the Sports tab shows. Also available: `wcbb` (women's college basketball), `wnba`. |
+| `tv_app_ids` | Leave empty. Only if an app button doesn't open its app: add `service=appId` lines using the IDs from **Remote → TV apps** (e.g. `hulu=3201601007625`). |
 | `entity_allowlist` | Which HA devices the family sees. Empty = all lights/switches/fans/scenes/scripts/climate/locks/covers. Supports wildcards: `light.*`, `switch.coffee_maker`, `*kitchen*`. |
 
 Restart the add-on after changing options.
@@ -108,6 +109,8 @@ No app changes are needed: phones only ever talk to the Pi.
 | TV shows "Off" while it's on | Check `tv_host`. The TV and Pi must be on the same network. |
 | TV won't turn on from the app | Check `tv_mac` and *Power On with Mobile*. Some TVs only wake over Ethernet, not Wi-Fi. |
 | A service says "not installed on the TV" | Install that app on the TV, then restart the add-on. |
+| An app button says "The TV didn't open …" | In the app, enter the admin PIN, then **Remote → TV apps**. It lists the apps the TV reports. Put the right ID in `tv_app_ids` (e.g. `hulu=3201601007625`), or copy the `[tv]` lines from the add-on **Log** tab and ask for help. |
+| The TV asks to **Allow** every time it's turned on | On the TV: **Settings → General → External Device Manager → Device Connection Manager → Access Notification → First Time Only**. Family Remote saves the TV's approval and reuses it; the add-on Log says "connecting with the saved approval token". |
 | Shows are all "Sample" titles | Add `tmdb_api_key`. |
 | Sports says it couldn't load the schedule | ESPN's feed is briefly down or changed. Try again later; the rest of the app is unaffected. |
 | 3D house is slow | Re-export the scan with fewer details, or scan one floor at a time. |

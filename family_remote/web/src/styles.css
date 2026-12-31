@@ -258,3 +258,14 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .via { font-weight: 500; opacity: 0.85; }
 .broadcasts { margin: 8px 0 0; }
 .center { text-align: center; }
+
+/* TV apps diagnostics */
+.tv-apps-link { display: block; margin: -6px auto 12px; background: none; border: 0; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.tv-apps h2 { margin: 4px 0 8px; }
+.tv-apps h3 { margin: 18px 0 6px; font-size: 15px; }
+.tv-apps code { background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+.tv-apps-list { list-style: none; padding: 0; margin: 10px 0 0; }
+.tv-apps-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.tv-apps-list li span { color: var(--muted); text-align: right; word-break: break-all; font-variant-numeric: tabular-nums; }
+.tv-apps-list li span.bad { color: #ff7b7b; }
+.tv-apps-list.small li { padding: 7px 0; font-size: 14px; }

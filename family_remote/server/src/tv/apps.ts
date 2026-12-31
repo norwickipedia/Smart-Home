@@ -38,13 +38,49 @@ export function servicesForProviderIds(providerIds: number[], enabled: string[])
 export interface InstalledApp {
   appId: string;
   name: string;
+  /** Tizen app_type from the TV: 2 = open with DEEP_LINK, 4 = open with NATIVE_LAUNCH. */
+  appType?: number;
 }
 
-/** Choose the Tizen app ID to launch for a service given what's installed on the TV. */
-export function resolveAppId(service: StreamingService, installed: InstalledApp[] | null): string | null {
-  if (!installed || installed.length === 0) return service.tizenAppIds[0] ?? null;
+export interface ResolvedApp {
+  appId: string;
+  appType?: number;
+  source: "override" | "installed" | "name" | "default";
+}
+
+/**
+ * Choose which Tizen app to open for a service:
+ * the `tv_app_ids` option first, then a known ID the TV reports as installed, then a name match,
+ * then (if the TV didn't give us a list) our best-known default ID.
+ */
+export function resolveApp(service: StreamingService, installed: InstalledApp[] | null, overrides: Record<string, string> = {}): ResolvedApp | null {
+  const override = overrides[service.id];
+  if (override) {
+    const known = installed?.find((a) => a.appId === override);
+    return { appId: override, appType: known?.appType, source: "override" };
+  }
+  if (!installed || installed.length === 0) return service.tizenAppIds[0] ? { appId: service.tizenAppIds[0], source: "default" } : null;
   const byId = installed.find((a) => service.tizenAppIds.includes(a.appId));
-  if (byId) return byId.appId;
+  if (byId) return { appId: byId.appId, appType: byId.appType, source: "installed" };
   const byName = installed.find((a) => service.tizenNameMatch.test(a.name));
-  return byName?.appId ?? null;
+  return byName ? { appId: byName.appId, appType: byName.appType, source: "name" } : null;
+}
+
+/** Back-compat helper: just the app ID. */
+export function resolveAppId(service: StreamingService, installed: InstalledApp[] | null): string | null {
+  return resolveApp(service, installed)?.appId ?? null;
+}
+
+export function actionTypeFor(appType: number | undefined): "DEEP_LINK" | "NATIVE_LAUNCH" {
+  return appType === 4 ? "NATIVE_LAUNCH" : "DEEP_LINK";
+}
+
+/** Parse the `tv_app_ids` option: ["hulu=3201601007625", ...] → { hulu: "3201601007625" }. */
+export function parseAppOverrides(list: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const item of list) {
+    const m = /^\s*([a-z]+)\s*=\s*(\S+)\s*$/.exec(item);
+    if (m && getService(m[1]!)) out[m[1]!] = m[2]!;
+  }
+  return out;
 }

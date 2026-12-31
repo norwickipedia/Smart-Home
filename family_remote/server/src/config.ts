@@ -16,6 +16,8 @@ export interface Config {
   entityAllowlist: string[];
   huluLiveTv: boolean;
   sportsLeagues: string[];
+  /** tv_app_ids option: service -> Tizen app id, for TVs that report unusual IDs. */
+  tvAppIds: string[];
   webDist: string;
   mockHa: boolean;
   mockTv: boolean;
@@ -68,6 +70,7 @@ export function loadConfig(): Config {
     entityAllowlist: list("ENTITY_ALLOWLIST", "entity_allowlist", []),
     huluLiveTv: process.env.HULU_LIVE_TV !== undefined ? process.env.HULU_LIVE_TV === "1" : opts.hulu_live_tv === true,
     sportsLeagues: list("SPORTS_LEAGUES", "sports_leagues", ["nfl", "cfb", "nba", "cbb", "mlb", "nhl", "mls", "epl"]),
+    tvAppIds: list("TV_APP_IDS", "tv_app_ids", []),
     webDist: process.env.WEB_DIST ?? join(process.cwd(), "..", "web", "dist"),
     mockHa: process.env.MOCK_HA === "1" || (!haUrl && !haToken),
     mockTv: process.env.MOCK_TV === "1" || !str("TV_HOST", "tv_host"),

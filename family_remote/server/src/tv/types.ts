@@ -11,10 +11,17 @@ export interface TvStatus {
   currentService?: string | null;
 }
 
+export type ActionType = "DEEP_LINK" | "NATIVE_LAUNCH";
+
 export interface LaunchRequest {
   appId: string;
-  actionType: "DEEP_LINK" | "NATIVE_LAUNCH";
+  actionType: ActionType;
   metaTag?: string;
+}
+
+export interface OpenResult {
+  /** How the app was opened, e.g. "ws:DEEP_LINK", "rest", or "ws:DEEP_LINK (unverified)". */
+  method: string;
 }
 
 export interface TvBackend {
@@ -25,6 +32,8 @@ export interface TvBackend {
   moveCursor(dx: number, dy: number): Promise<void>;
   click(): Promise<void>;
   launch(req: LaunchRequest): Promise<void>;
+  /** Open an app and confirm it came up, trying other launch methods if the TV ignores the first. Throws if none work. */
+  openApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult>;
   installedApps(): Promise<InstalledApp[] | null>;
   powerOn(): Promise<void>;
   powerOff(): Promise<void>;

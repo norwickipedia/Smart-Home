@@ -4,12 +4,13 @@ import { Watchmode } from "./catalog/watchmode.js";
 import { loadConfig } from "./config.js";
 import { HomeAssistant } from "./home/ha.js";
 import { MockHome } from "./home/mock.js";
-import { SERVICES, resolveAppId } from "./tv/apps.js";
+import { SERVICES, parseAppOverrides, resolveApp } from "./tv/apps.js";
 import { MockTv } from "./tv/mock.js";
 import { SamsungTv } from "./tv/samsung.js";
 import { Sports } from "./sports/espn.js";
 
 const cfg = loadConfig();
+const appOverrides = parseAppOverrides(cfg.tvAppIds);
 
 const home = cfg.mockHa ? new MockHome(cfg.entityAllowlist) : new HomeAssistant(cfg.haUrl, cfg.haToken, cfg.entityAllowlist);
 
@@ -19,16 +20,20 @@ if (cfg.mockTv) {
 } else {
   const samsung = new SamsungTv({ host: cfg.tvHost, mac: cfg.tvMac, name: cfg.tvName, dataDir: cfg.dataDir });
   // Map services -> app ids for "what's open on the TV" (refined once we can read the installed list).
-  for (const s of SERVICES) if (cfg.services.includes(s.id)) samsung.serviceAppIds.set(s.id, s.tizenAppIds[0]!);
+  for (const s of SERVICES) if (cfg.services.includes(s.id)) samsung.serviceAppIds.set(s.id, appOverrides[s.id] ?? s.tizenAppIds[0]!);
   samsung.startPolling();
   samsung
     .installedApps()
     .then((apps) => {
       if (!apps) return;
+      const found: string[] = [];
       for (const s of SERVICES) {
-        const id = cfg.services.includes(s.id) ? resolveAppId(s, apps) : null;
-        if (id) samsung.serviceAppIds.set(s.id, id);
+        if (!cfg.services.includes(s.id)) continue;
+        const r = resolveApp(s, apps, appOverrides);
+        found.push(`${s.name}: ${r ? `${r.appId} (${r.source})` : "NOT FOUND"}`);
+        if (r) samsung.serviceAppIds.set(s.id, r.appId);
       }
+      console.log(`[tv] your services on this TV → ${found.join(", ")}`);
     })
     .catch(() => {});
   tv = samsung;
@@ -50,6 +55,7 @@ const app = await buildApp({
   catalogIsSample: !cfg.tmdbApiKey,
   watchmode,
   sports: new Sports(cfg.services, cfg.huluLiveTv, cfg.sportsLeagues),
+  appOverrides,
 });
 
 await app.listen({ host: "0.0.0.0", port: cfg.port });

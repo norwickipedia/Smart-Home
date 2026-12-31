@@ -129,4 +129,21 @@ describe("API", () => {
     const r = await open.app.inject({ url: "/api/session" });
     expect(r.json()).toMatchObject({ authed: true, pinRequired: false, admin: true });
   });
+
+  it("reports a real error when the TV ignores an app launch, and lists TV apps for admins", async () => {
+    const ctx = await setup();
+    const family = (await ctx.login("1234")).cookie!;
+    const ok = await ctx.app.inject({ method: "POST", url: "/api/tv/launch", cookies: { fr_session: family }, payload: { service: "hulu" } });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().method).toBe("ws:DEEP_LINK");
+    ctx.tv.refuseLaunch = true;
+    const bad = await ctx.app.inject({ method: "POST", url: "/api/tv/launch", cookies: { fr_session: family }, payload: { service: "hulu" } });
+    expect(bad.statusCode).toBe(502);
+    expect(bad.json().error).toMatch(/didn't open Hulu/);
+    expect((await ctx.app.inject({ method: "GET", url: "/api/tv/apps", cookies: { fr_session: family } })).statusCode).toBe(403);
+    const admin = (await ctx.login("9999")).cookie!;
+    const apps = await ctx.app.inject({ method: "GET", url: "/api/tv/apps", cookies: { fr_session: admin } });
+    expect(apps.statusCode).toBe(200);
+    expect(apps.json().services.find((s: any) => s.service === "hulu")).toMatchObject({ appId: expect.any(String), source: "installed" });
+  });
 });

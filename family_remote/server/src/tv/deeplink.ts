@@ -1,4 +1,4 @@
-import type { LaunchRequest } from "./types.js";
+import type { ActionType, LaunchRequest } from "./types.js";
 
 /**
  * How to open a title in a service's TV app.
@@ -25,7 +25,7 @@ export function contentIdFromUrl(serviceId: string, url: string): string | null 
   return m?.[1] ?? null;
 }
 
-export function planLaunch(serviceId: string, appId: string, contentId?: string | null): DeepLinkPlan {
+export function planLaunch(serviceId: string, appId: string, contentId?: string | null, defaultAction: ActionType = "DEEP_LINK"): DeepLinkPlan {
   if (contentId) {
     switch (serviceId) {
       case "netflix":
@@ -34,5 +34,5 @@ export function planLaunch(serviceId: string, appId: string, contentId?: string 
         return { mode: "deeplink", launch: { appId, actionType: "DEEP_LINK", metaTag: `v=${contentId}` } };
     }
   }
-  return { mode: "app", launch: { appId, actionType: "DEEP_LINK" } };
+  return { mode: "app", launch: { appId, actionType: defaultAction } };
 }

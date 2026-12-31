@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { api, tvKey, type TvStatus } from "../api";
 import { Icon } from "../components/Icon";
+import { TvAppsSheet } from "../components/TvAppsSheet";
 import { toast, useStore } from "../store";
 
 const send = (key: string) => tvKey(key).catch((e) => toast(e.message, "error"));
@@ -10,6 +11,7 @@ export function RemoteTab() {
   const services = useStore((s) => s.services);
   const [pad, setPad] = useState<"dpad" | "swipe">(() => (localStorage.getItem("fr:pad") as "dpad" | "swipe") || "dpad");
   const [text, setText] = useState("");
+  const [appsOpen, setAppsOpen] = useState(false);
 
   const setPadSaved = (p: "dpad" | "swipe") => {
     localStorage.setItem("fr:pad", p);
@@ -73,6 +75,10 @@ export function RemoteTab() {
           </button>
         ))}
       </div>
+      <button className="tv-apps-link" onClick={() => setAppsOpen(true)}>
+        App won't open? See TV apps
+      </button>
+      <TvAppsSheet open={appsOpen} onClose={() => setAppsOpen(false)} />
 
       <div className="segmented center">
         <button className={pad === "dpad" ? "active" : ""} onClick={() => setPadSaved("dpad")}>
