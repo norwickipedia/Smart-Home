@@ -547,3 +547,12 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
   .designer-top .level-picker .segmented { max-width: none; flex: 1; }
 }
 .import-scan .btn { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
+/* Wall pieces */
+.tool-wall .plan-svg { cursor: crosshair; }
+.plan-wall.low { stroke: #b9b6ae; stroke-dasharray: 0.12 0.06; stroke-linecap: butt; }
+.wall-hit { stroke: transparent; cursor: pointer; }
+.wall-hit:hover { stroke: rgba(143, 176, 255, 0.35); }
+.wall-hit.free { cursor: move; }
+.wall-selected { stroke: #8fb0ff; pointer-events: none; }
+.wall-end { fill: #fff; stroke: #6b9bff; cursor: grab; }
+.wall-draft { stroke: rgba(143, 176, 255, 0.8); }

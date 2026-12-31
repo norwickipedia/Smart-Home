@@ -46,7 +46,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
   const cut = cutaway ?? config?.cutaway ?? (bounds ? Math.min(bounds.height * 0.75, 1.6) : 1.6);
 
   const plan = info?.plan;
-  const hasPlan = Boolean(plan && plan.rooms.length > 0);
+  const hasPlan = Boolean(plan && (plan.rooms.length > 0 || (plan.walls?.length ?? 0) > 0));
 
   const markers = useMemo(() => {
     if (!config || !bounds) return [];

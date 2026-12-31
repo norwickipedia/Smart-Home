@@ -12,6 +12,10 @@ const good = {
     // An L-shaped living room
     { id: "r1", level: "ground", name: "  Living Room  ", floor: "herringbone", points: [[0, 0], [6, 0], [6, 3], [3, 3], [3, 5], [0, 5]] },
   ],
+  walls: [
+    { id: "wa1", level: "ground", a: [6, 3], b: [6, 5] },
+    { id: "wa2", level: "ground", a: [1, 1], b: [2.5, 1], height: 1.05 },
+  ],
   doors: [
     { id: "d1", level: "ground", x: 1.5, z: 5, w: 0.9, angle: 0, kind: "door" },
     { id: "d2", level: "ground", x: 6, z: 1.5, w: 2.4, angle: 90, kind: "opening" },
@@ -33,6 +37,9 @@ describe("house design checks", () => {
     expect(p.doors[3]).toMatchObject({ sill: 0.9, height: 1.2 }); // defaults
     expect(p.doors[0]!.sill).toBeUndefined();
     expect(p.items[0]!.rot).toBe(270);
+    expect(p.walls).toHaveLength(2);
+    expect(p.walls[0]!.height).toBeUndefined();
+    expect(p.walls[1]!.height).toBe(1.05);
     expect(p.items[0]!.entity_id).toBe("light.lamp");
   });
 
@@ -47,6 +54,7 @@ describe("house design checks", () => {
     expect(p.rooms[0]!.floor).toBe("oak");
     expect(p.doors[0]).toMatchObject({ kind: "door", angle: 0, level: "ground" });
     expect(p.items[0]!.entity_id).toBeNull();
+    expect(p.walls).toEqual([]);
   });
 
   it("still reads rectangle-only designs", () => {
@@ -66,6 +74,8 @@ describe("house design checks", () => {
     expect(() => validatePlan({ ...good, items: [{ ...good.items[0], entity_id: "light.x; drop" }] })).toThrow(PlanError);
     expect(() => validatePlan({ ...good, doors: [{ ...good.doors[0], id: "r1" }] })).toThrow(/repeated id/);
     expect(() => validatePlan({ ...good, doors: [{ ...good.doors[2], height: 9 }] })).toThrow(/window height/);
+    expect(() => validatePlan({ ...good, walls: [{ id: "x1", a: [0, 0], b: [0, 0.01] }] })).toThrow(/5 cm/);
+    expect(() => validatePlan({ ...good, walls: [{ id: "x1", a: [0, 0] }] })).toThrow(/wall end/);
     expect(() => validatePlan({ ...good, levels: Array.from({ length: 9 }, (_, i) => ({ id: `l${i}`, name: "x" })) })).toThrow(PlanError);
   });
 });

@@ -30,17 +30,36 @@ export function levelElevation(plan: HousePlan, levelId: string): number {
  * Walls come from the room outlines: touching rooms share one wall (even at an angle), and doors cut gaps.
  * Used by both the 3D house and the designer's floor plan, so they always match.
  */
-export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSegment[]; gaps: WallSegment[]; corners: P2[] } {
+/** A wall piece lower than the ceiling (half wall); these don't join up with other walls. */
+export interface LowWall {
+  a: P2;
+  b: P2;
+  height: number;
+}
+
+/** Is this free-standing wall full height (so it joins the room walls)? */
+export const isFullWall = (plan: HousePlan, w: { height?: number }) => w.height == null || w.height >= plan.wallHeight - 0.01;
+
+export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSegment[]; gaps: WallSegment[]; corners: P2[]; low: LowWall[] } {
   type Line = { deg: number; ux: number; uz: number; c: number; spans: [number, number][] };
   const lines: Line[] = [];
   const corners: P2[] = [];
+  const low: LowWall[] = [];
+  // Every straight wall piece: room outline edges plus full-height free-standing walls.
+  const pieces: [P2, P2][] = [];
   for (const room of plan.rooms) {
     if (room.level !== levelId) continue;
     const pts = room.points;
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i]!;
-      const b = pts[(i + 1) % pts.length]!;
-      if (!corners.some((c) => Math.hypot(c[0] - a[0], c[1] - a[1]) < 0.01)) corners.push(a);
+    for (let i = 0; i < pts.length; i++) pieces.push([pts[i]!, pts[(i + 1) % pts.length]!]);
+  }
+  for (const w of plan.walls ?? []) {
+    if (w.level !== levelId) continue;
+    if (isFullWall(plan, w)) pieces.push([w.a, w.b]);
+    else low.push({ a: w.a, b: w.b, height: w.height! });
+  }
+  {
+    for (const [a, b] of pieces) {
+      for (const p of [a, b]) if (!corners.some((c) => Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.01)) corners.push(p);
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (len < 0.01) continue;
       let deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
@@ -80,7 +99,7 @@ export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSeg
     }
     for (const [a, b] of spans) if (b - a > 0.01) walls.push({ a: at(l, a), b: at(l, b) });
   }
-  return { walls, gaps, corners };
+  return { walls, gaps, corners, low };
 }
 
 function mergeSpans(spans: [number, number][]): [number, number][] {
@@ -152,8 +171,16 @@ export function buildPlanScene(plan: HousePlan): Group {
       g.add(floorMesh);
     }
 
-    const { walls, gaps, corners } = wallSegments(plan, level.id);
+    const { walls, gaps, corners, low } = wallSegments(plan, level.id);
     for (const w of walls) g.add(slab(w.a, w.b, 0, h, wallColor));
+    for (const w of low) {
+      g.add(slab(w.a, w.b, 0, w.height, wallColor));
+      for (const [x, z] of [w.a, w.b]) {
+        const post = new Mesh(new CylinderGeometry(WALL_THICKNESS / 2, WALL_THICKNESS / 2, w.height, 12), mat(wallColor));
+        post.position.set(x, w.height / 2, z);
+        g.add(post);
+      }
+    }
     // Round posts at the corners close up the joints, whatever the angle.
     for (const [x, z] of corners) {
       const post = new Mesh(new CylinderGeometry(WALL_THICKNESS / 2, WALL_THICKNESS / 2, h, 12), mat(wallColor));

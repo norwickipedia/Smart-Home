@@ -6,7 +6,7 @@
  * vertex positions already in world space (meters, y up).
  * Only type imports here, so this file can also be run directly by Node for testing.
  */
-import type { HousePlan, PlanDoor, PlanItem, PlanRoom } from "../../api";
+import type { HousePlan, PlanDoor, PlanItem, PlanRoom, PlanWall } from "../../api";
 
 export interface ScanMesh {
   /** The object's name in the scan, e.g. "Floor_Living_Room_1". */
@@ -19,7 +19,7 @@ export interface ScanMesh {
 
 export interface ScanImportResult {
   plan: HousePlan;
-  summary: { rooms: number; doors: number; windows: number; openings: number; items: number; skipped: string[] };
+  summary: { rooms: number; walls: number; doors: number; windows: number; openings: number; items: number; skipped: string[] };
 }
 
 type V2 = [number, number];
@@ -436,6 +436,32 @@ export function planFromScan(meshes: ScanMesh[]): ScanImportResult {
     }
   }
 
+  // Scanned walls that no room edge covers (a wall jutting into a room, a garage the floor scan missed…)
+  // become free-standing wall pieces.
+  const freeWalls: PlanWall[] = [];
+  const nearRoomEdge = (p: V2, angle: number) =>
+    edges.some(([a, b]) => {
+      let diff = Math.abs(edgeAngle(a, b) - angle) % 180;
+      if (diff > 90) diff = 180 - diff;
+      return diff < 12 && projectOnSegment(p, a, b).dist < 0.25;
+    });
+  for (const w of scanWalls) {
+    const len = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+    const n = Math.max(2, Math.ceil(len / 0.05));
+    let start = -1;
+    const at = (i: number): V2 => [w.a[0] + ((w.b[0] - w.a[0]) * i) / n, w.a[1] + ((w.b[1] - w.a[1]) * i) / n];
+    const flush = (end: number) => {
+      if ((end - start) / n * len >= 0.4) freeWalls.push({ id: newId(), level, a: at(start).map(r3) as V2, b: at(end).map(r3) as V2 });
+      start = -1;
+    };
+    for (let i = 0; i <= n; i++) {
+      const covered = nearRoomEdge(at(i), w.angle);
+      if (!covered && start < 0) start = i;
+      if (covered && start >= 0) flush(i);
+    }
+    if (start >= 0) flush(n);
+  }
+
   // Furniture, appliances and fixtures.
   const items: PlanItem[] = [];
   const structural = /^(wall|joint|floor|ceiling|door|window|opening)s?(_|$)/i;
@@ -502,7 +528,7 @@ export function planFromScan(meshes: ScanMesh[]): ScanImportResult {
   }
 
   return {
-    plan: { version: 2, wallHeight: r3(wallHeight), levels: [{ id: level, name: "Ground floor" }], rooms: planRooms, doors, items },
-    summary: { rooms: planRooms.length, doors: doorCount, windows: windowCount, openings, items: items.length, skipped: [...new Set(skipped)] },
+    plan: { version: 2, wallHeight: r3(wallHeight), levels: [{ id: level, name: "Ground floor" }], rooms: planRooms, walls: freeWalls, doors, items },
+    summary: { rooms: planRooms.length, walls: freeWalls.length, doors: doorCount, windows: windowCount, openings, items: items.length, skipped: [...new Set(skipped)] },
   };
 }

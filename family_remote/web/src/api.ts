@@ -87,6 +87,14 @@ export interface PlanDoor {
   sill?: number;
   height?: number;
 }
+/** A free-standing straight wall from a to b. height omitted = full ceiling height (lower = half wall). */
+export interface PlanWall {
+  id: string;
+  level: string;
+  a: [number, number];
+  b: [number, number];
+  height?: number;
+}
 export interface PlanItem {
   id: string;
   level: string;
@@ -104,6 +112,7 @@ export interface HousePlan {
   wallHeight: number;
   levels: PlanLevel[];
   rooms: PlanRoom[];
+  walls: PlanWall[];
   doors: PlanDoor[];
   items: PlanItem[];
 }

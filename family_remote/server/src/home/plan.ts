@@ -36,6 +36,16 @@ export interface PlanDoor {
   height?: number;
 }
 
+/** A free-standing straight wall from a to b (in addition to the walls around rooms). */
+export interface PlanWall {
+  id: string;
+  level: string;
+  a: [number, number];
+  b: [number, number];
+  /** Meters; omitted = full ceiling height. Lower values make a half wall. */
+  height?: number;
+}
+
 export interface PlanItem {
   id: string;
   level: string;
@@ -56,11 +66,12 @@ export interface HousePlan {
   wallHeight: number;
   levels: PlanLevel[];
   rooms: PlanRoom[];
+  walls: PlanWall[];
   doors: PlanDoor[];
   items: PlanItem[];
 }
 
-export const EMPTY_PLAN: HousePlan = { version: 2, wallHeight: 2.5, levels: [{ id: "ground", name: "Ground floor" }], rooms: [], doors: [], items: [] };
+export const EMPTY_PLAN: HousePlan = { version: 2, wallHeight: 2.5, levels: [{ id: "ground", name: "Ground floor" }], rooms: [], walls: [], doors: [], items: [] };
 
 export const FLOORS = [
   "oak", "maple", "walnut", "gray_wood", "whitewash", "herringbone",
@@ -71,7 +82,7 @@ export const FLOORS = [
 
 export class PlanError extends Error {}
 
-const LIMITS = { levels: 8, rooms: 200, points: 64, doors: 400, items: 2000 };
+const LIMITS = { levels: 8, rooms: 200, points: 64, walls: 1000, doors: 400, items: 2000 };
 const ID = /^[a-z0-9]{1,24}$/;
 const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/;
 const TYPE = /^[a-z_]{2,24}$/;
@@ -150,6 +161,16 @@ export function validatePlan(input: unknown): HousePlan {
     points: outline(r),
     floor: (FLOORS as readonly string[]).includes(String(r.floor)) ? String(r.floor) : "oak",
   }));
+  const point = (p: unknown, what: string): [number, number] => {
+    if (!Array.isArray(p) || p.length !== 2) throw new PlanError(`bad ${what}`);
+    return [num(p[0], what, -C, C), num(p[1], what, -C, C)];
+  };
+  const walls = list(o.walls, "walls", LIMITS.walls).map((w) => {
+    const a = point(w.a, "wall start");
+    const b = point(w.b, "wall end");
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.05) throw new PlanError("a wall must be at least 5 cm long");
+    return { id: id(w.id, seen), level: level(w.level), a, b, ...(w.height != null ? { height: num(w.height, "wall height", 0.1, 5) } : {}) };
+  });
   const doors = list(o.doors, "doors", LIMITS.doors).map((d) => ({
     id: id(d.id, seen),
     level: level(d.level),
@@ -177,5 +198,5 @@ export function validatePlan(input: unknown): HousePlan {
       entity_id: (ent as string | null | undefined) ?? null,
     };
   });
-  return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, doors, items };
+  return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, walls, doors, items };
 }
