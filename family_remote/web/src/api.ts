@@ -135,11 +135,11 @@ export interface League {
  */
 export async function typeOnTv(text: string, service?: string | null): Promise<string> {
   const r = await api.post<{ mode: "typed" | "keys"; typed?: string; seconds?: number }>("/api/tv/text", { text, service: service ?? undefined });
-  return r.mode === "keys" ? `Picking “${r.typed}” on the TV's keyboard… (about ${r.seconds} s)` : "Typed on TV";
+  return r.mode === "keys" ? `Typing “${r.typed}” on the TV…` : "Typed on TV";
 }
 
 /** "Search for …": go to the app's Search screen and type there (the app must be on its Home screen). */
 export async function searchOnTv(service: string, text: string): Promise<string> {
   const r = await api.post<{ mode: "typed" | "keys"; typed?: string; seconds: number }>("/api/tv/search", { service, text });
-  return r.mode === "keys" ? `Going to Search and typing “${r.typed}”… (about ${r.seconds} s)` : `Searching for “${text}”…`;
+  return `Searching for “${r.typed ?? text}”…`;
 }
