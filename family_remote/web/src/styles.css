@@ -283,3 +283,15 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
   .swipepad { height: 190px; }
   .rocker-btn { height: 48px; }
 }
+
+/* Keyboard setup (typing into apps with their own keyboards) */
+.link.danger { color: var(--danger); }
+.tv-apps-list li .link { background: none; border: 0; font-size: 14px; }
+.kb-setup h3 { margin: 18px 0 6px; }
+.kb-steps { padding-left: 18px; margin: 0 0 6px; line-height: 1.5; }
+.kb-setup code { background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; }
+.kb-rows { width: 100%; margin-top: 10px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: 16px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.25em; resize: vertical; -webkit-user-select: text; user-select: text; }
+.kb-fields { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.kb-fields label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.kb-fields input { width: 44px; text-align: center; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px; font-size: 16px; }
+.kb-actions { margin-top: 12px; }

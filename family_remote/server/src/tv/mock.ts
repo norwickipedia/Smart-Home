@@ -6,6 +6,11 @@ export class MockTv implements TvBackend {
   log: { type: string; [k: string]: unknown }[] = [];
   /** Tests: make the fake TV ignore app launches. */
   refuseLaunch = false;
+  /** Tests/demo: whether the fake TV's own keyboard is open. */
+  imeOpen = true;
+  keyboardOpen() {
+    return this.imeOpen;
+  }
   private s: TvStatus = { configured: false, power: "on", pairing: "paired", name: "Demo TV (mock)", model: "Mock", currentService: null };
   private listeners: ((s: TvStatus) => void)[] = [];
 

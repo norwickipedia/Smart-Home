@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Favorite, type Title, type TitleDetails } from "../api";
+import { api, typeOnTv, type Favorite, type Title, type TitleDetails } from "../api";
 import { getState, toast, useStore } from "../store";
 import { Icon } from "./Icon";
 import { Sheet } from "./Sheet";
@@ -11,7 +11,7 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
   const [details, setDetails] = useState<TitleDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inList, setInList] = useState(false);
-  const [typeHint, setTypeHint] = useState<{ service: string; text: string } | null>(null);
+  const [typeHint, setTypeHint] = useState<{ service: string; serviceId: string; text: string } | null>(null);
 
   useEffect(() => {
     setDetails(null);
@@ -38,7 +38,7 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
     try {
       toast(`Opening ${svc?.name}…`);
       const r = await api.post<{ mode: "deeplink" | "app" }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title });
-      if (r.mode === "app") setTypeHint({ service: svc?.name ?? serviceId, text: t.title });
+      if (r.mode === "app") setTypeHint({ service: svc?.name ?? serviceId, serviceId, text: t.title });
       else {
         toast(`Playing on ${svc?.name}`);
         onClose();
@@ -58,11 +58,10 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
     }
   };
 
-  const typeOnTv = async () => {
+  const typeTitle = async () => {
     if (!typeHint) return;
     try {
-      await api.post("/api/tv/text", { text: typeHint.text });
-      toast("Typed on TV");
+      toast(await typeOnTv(typeHint.text, typeHint.serviceId));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -84,9 +83,9 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
         {typeHint ? (
           <div className="type-hint">
             <p>
-              <b>{typeHint.service}</b> is opening. Go to its search screen, then:
+              <b>{typeHint.service}</b> is opening. Go to its search screen (highlight on the keyboard's first key), then:
             </p>
-            <button className="btn primary wide" onClick={typeOnTv}>
+            <button className="btn primary wide" onClick={typeTitle}>
               <Icon name="keyboard" size={18} /> Type “{typeHint.text}” on TV
             </button>
             {!getState().deepLinks && <p className="muted small">Tip: add a free Watchmode key in the add-on settings to jump straight to shows on Netflix.</p>}

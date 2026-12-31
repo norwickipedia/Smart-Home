@@ -37,6 +37,8 @@ export interface TvBackend {
   /** Open an app and confirm it came up, trying other launch methods if the TV ignores the first. Throws if none work. */
   openApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult>;
   installedApps(): Promise<InstalledApp[] | null>;
+  /** True while the TV's own on-screen keyboard is showing, the only time sendText reaches the TV. */
+  keyboardOpen(): boolean;
   powerOn(): Promise<void>;
   powerOff(): Promise<void>;
   onStatus(cb: (s: TvStatus) => void): void;

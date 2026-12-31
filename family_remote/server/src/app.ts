@@ -14,6 +14,8 @@ import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
 import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
 import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, type ResolvedApp } from "./tv/apps.js";
 import { planLaunch } from "./tv/deeplink.js";
+import { TEMPLATES, normalizeForLayout, planKeystrokes, validateLayout, type KeyboardLayout } from "./tv/keyboard.js";
+import { JsonStore } from "./store.js";
 import type { Sports } from "./sports/espn.js";
 import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
 
@@ -66,6 +68,27 @@ export async function buildApp(deps: AppDeps) {
     if (stale) void refreshInstalled();
     return resolveApp(svc, installed, deps.appOverrides ?? {});
   };
+  // Keyboards of apps that draw their own (set up by an admin), and the one typing job allowed at a time.
+  const keyboards = new JsonStore<Record<string, KeyboardLayout>>(deps.dataDir, "keyboards.json", {});
+  let typingUntil = 0;
+  const pressLetters = (layout: KeyboardLayout, text: string) => {
+    const typed = normalizeForLayout(layout, text);
+    const keys = planKeystrokes(layout, text);
+    if (keys.length === 0) throw new BadRequest("None of those letters are on this keyboard");
+    if (Date.now() < typingUntil) throw new Conflict("Still typing the last search on the TV");
+    const ms = keys.length * layout.delayMs;
+    typingUntil = Date.now() + ms + 500;
+    // Runs in the background: long searches take a while, and the phone shouldn't wait.
+    void (async () => {
+      for (const k of keys) {
+        await deps.tv.sendKey(k).catch(() => {});
+        await new Promise((r) => setTimeout(r, layout.delayMs));
+      }
+      typingUntil = 0;
+    })();
+    return { mode: "keys", typed: typed.replace(/_/g, " "), keys: keys.length, seconds: Math.ceil(ms / 1000) };
+  };
+
   /** Open a service's app, confirming it came up; a clear error if the TV ignores it. */
   const openService = async (serviceId: string, contentId: string | null = null) => {
     const svc = getService(serviceId)!;
@@ -224,6 +247,7 @@ export async function buildApp(deps: AppDeps) {
         return out ?? { ok: true };
       } catch (err) {
         if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
+        if (err instanceof Conflict) return reply.code(409).send({ error: err.message });
         return reply.code(502).send({ error: (err as Error).message });
       }
     };
@@ -242,7 +266,54 @@ export async function buildApp(deps: AppDeps) {
       tvAction(async (b) => {
         const text = String(b.text ?? "");
         if (!text || text.length > 200) throw new BadRequest("Text must be 1–200 characters");
-        await deps.tv.sendText(text);
+        // The TV's own keyboard is up: real typing works.
+        if (deps.tv.keyboardOpen()) {
+          await deps.tv.sendText(text);
+          return { mode: "typed" };
+        }
+        // Otherwise the app draws its own keyboard: press the letters if we know its layout.
+        const serviceId = getService(String(b.service ?? ""))?.id ?? deps.tv.status().currentService ?? null;
+        const svc = serviceId ? getService(serviceId) : undefined;
+        const layout = serviceId ? keyboards.get()[serviceId] : undefined;
+        if (!svc || !layout) {
+          const who = svc?.name ?? "This app";
+          throw new Conflict(`${who} uses its own keyboard, so typed text can't reach it. Use the arrows to pick letters, or an admin can set up its keyboard under ? on the Remote tab.`);
+        }
+        return pressLetters(layout, text);
+      }),
+    );
+
+    // ----- Keyboards for apps that draw their own (admin setup) -----
+    api.get("/api/tv/keyboards", { preHandler: requireAdmin }, async () => ({ layouts: keyboards.get(), templates: TEMPLATES }));
+    api.put<{ Params: { service: string } }>("/api/tv/keyboards/:service", { preHandler: requireAdmin }, async (req, reply) => {
+      const svc = getService(req.params.service);
+      if (!svc) return reply.code(404).send({ error: "Unknown service" });
+      try {
+        const layout = validateLayout(req.body);
+        keyboards.set({ ...keyboards.get(), [svc.id]: layout });
+        return layout;
+      } catch (err) {
+        return reply.code(400).send({ error: (err as Error).message });
+      }
+    });
+    api.delete<{ Params: { service: string } }>("/api/tv/keyboards/:service", { preHandler: requireAdmin }, async (req) => {
+      const { [req.params.service]: _gone, ...rest } = keyboards.get();
+      keyboards.set(rest);
+      return { ok: true };
+    });
+    api.post<{ Params: { service: string } }>(
+      "/api/tv/keyboards/:service/test",
+      { preHandler: requireAdmin },
+      tvAction(async (b) => {
+        // Test what's in the editor (even unsaved) so the admin can try a layout before saving it.
+        let layout: KeyboardLayout | undefined;
+        try {
+          layout = b.layout ? validateLayout(b.layout) : keyboards.get()[String(b.service ?? "")];
+        } catch (err) {
+          throw new BadRequest((err as Error).message);
+        }
+        if (!layout) throw new BadRequest("Set up this keyboard first");
+        return pressLetters(layout, String(b.text ?? "abc").slice(0, 30));
       }),
     );
     api.post(
@@ -389,6 +460,7 @@ export async function buildApp(deps: AppDeps) {
 }
 
 class BadRequest extends Error {}
+class Conflict extends Error {}
 
 function clamp(n: number, lo: number, hi: number) {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;

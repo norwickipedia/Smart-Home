@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api";
+import { KeyboardSetup } from "./KeyboardSetup";
 import { PinScreen } from "./PinScreen";
 import { Sheet } from "./Sheet";
 
@@ -51,6 +52,7 @@ export function TvAppsSheet({ open, onClose }: { open: boolean; onClose: () => v
                   </li>
                 ))}
               </ul>
+              <KeyboardSetup services={data.services} />
               <h3>Installed on the TV</h3>
               {!data.listed || data.installed.length === 0 ? (
                 <p className="muted">The TV didn't send its app list. Make sure it's on, then reopen this.</p>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Game } from "../api";
+import { api, typeOnTv, type Game } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { toast, useStore } from "../store";
@@ -169,8 +169,7 @@ function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Gam
   const findChannel = option.search === option.channel;
   const type = async () => {
     try {
-      await api.post("/api/tv/text", { text: option.search });
-      toast("Typed on TV");
+      toast(await typeOnTv(option.search, option.service));
     } catch (e) {
       toast((e as Error).message, "error");
     }

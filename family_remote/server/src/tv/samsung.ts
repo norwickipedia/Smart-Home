@@ -81,6 +81,7 @@ export class SamsungTv implements TvBackend {
   private onSince: number | null = null; // when we first saw the TV on (null = off / unknown)
   private firstPoll = true;
   private backoffUntil = 0;
+  private imeOpen = false; // the TV's own on-screen keyboard is showing (typed text only works then)
 
   constructor(private opts: SamsungOptions) {
     this.tokenStore = new JsonStore(opts.dataDir, "tv-token.json", {});
@@ -269,6 +270,10 @@ export class SamsungTv implements TvBackend {
           this.pairing = "disconnected";
           this.emit();
           finish(new Error("Pairing timed out on the TV"));
+        } else if (m.event === "ms.remote.imeStart" || m.event === "ms.remote.imeUpdate") {
+          this.imeOpen = true;
+        } else if (m.event === "ms.remote.imeEnd" || m.event === "ms.remote.imeDone") {
+          this.imeOpen = false;
         } else if (m.event === "ed.installedApp.get") {
           const list = (m.data?.data ?? []) as { appId: string; name: string }[];
           this.appsCache = list.map((a: any) => ({ appId: String(a.appId), name: String(a.name), appType: a.app_type != null ? Number(a.app_type) : undefined }));
@@ -281,6 +286,7 @@ export class SamsungTv implements TvBackend {
         }
       });
       ws.on("close", () => {
+        this.imeOpen = false;
         if (this.ws === ws) {
           this.ws = undefined;
           if (this.pairing === "paired" || this.pairing === "connecting") this.pairing = "disconnected";
@@ -291,6 +297,11 @@ export class SamsungTv implements TvBackend {
       ws.on("error", (err) => finish(err));
     });
     return this.connecting;
+  }
+
+  /** Whether the TV's own keyboard is up. Apps with their own keyboards (Hulu, Disney+...) never open it. */
+  keyboardOpen() {
+    return this.imeOpen;
   }
 
   /** Forget the saved token and pair again (e.g. after removing the device on the TV). */

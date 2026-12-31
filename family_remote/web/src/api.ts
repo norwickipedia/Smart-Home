@@ -128,3 +128,12 @@ export interface League {
   id: string;
   name: string;
 }
+
+/**
+ * Type into the TV. If the app draws its own keyboard and an admin set up its layout,
+ * the server presses the letters with arrows + OK instead (that takes a few seconds).
+ */
+export async function typeOnTv(text: string, service?: string | null): Promise<string> {
+  const r = await api.post<{ mode: "typed" | "keys"; typed?: string; seconds?: number }>("/api/tv/text", { text, service: service ?? undefined });
+  return r.mode === "keys" ? `Picking “${r.typed}” on the TV's keyboard… (about ${r.seconds} s)` : "Typed on TV";
+}

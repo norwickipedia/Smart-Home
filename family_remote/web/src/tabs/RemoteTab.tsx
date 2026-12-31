@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { api, tvKey, type TvStatus } from "../api";
+import { api, tvKey, typeOnTv, type TvStatus } from "../api";
 import { Icon } from "../components/Icon";
 import { TvAppsSheet } from "../components/TvAppsSheet";
 import { toast, useStore } from "../store";
@@ -41,8 +41,7 @@ export function RemoteTab() {
   const sendText = async () => {
     if (!text.trim()) return;
     try {
-      await api.post("/api/tv/text", { text });
-      toast("Sent to TV");
+      toast(await typeOnTv(text, tv?.currentService));
       setText("");
     } catch (e) {
       toast((e as Error).message, "error");

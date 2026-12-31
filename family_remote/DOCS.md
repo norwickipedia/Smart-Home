@@ -83,6 +83,17 @@ Tapping **Play on Hulu** (etc.) turns the TV on if needed and opens that app.
 - **Netflix** (with a Watchmode key): opens directly on the show.
 - **Other apps** (Hulu, Disney+, Prime, Max…): Samsung's apps don't accept links to a specific show from outside, so the app opens and your phone shows **Type "<title>" on TV**. Go to the app's search box on the TV and tap that button; the title is typed for you.
 
+### Typing searches into apps
+
+Samsung TVs only accept typed text while the **TV's own** keyboard is on screen. Hulu, Disney+ and Prime Video draw **their own** keyboards, so normal typing can't reach them. Family Remote can instead pick the letters for you with the arrow and OK keys, once you've told it what that app's keyboard looks like:
+
+1. On the Remote tab, tap **?** next to the app buttons and enter the admin PIN.
+2. Under **Typing into apps**, tap **Set up keyboard** for the app.
+3. On the TV, open that app's search screen and copy its keyboard into the box, one line per row (start from a template if one looks close). Use `_` for the space key.
+4. Choose the key the highlight starts on, then tap **Test**. The TV should type "abc". If letters come out wrong, fix the rows; if it skips letters, choose **Slow**.
+
+After that, **Type "…" on TV** works for that app. Open the app's search first, with the highlight on the keyboard's first key.
+
 ## 7. Sports
 
 The Sports tab lists games from ESPN's public schedule (no account needed), with live scores that refresh every minute.
@@ -113,5 +124,7 @@ No app changes are needed: phones only ever talk to the Pi.
 | The TV asks to **Allow** every time it's turned on | Family Remote waits about 20 s after the TV turns on before connecting, because Samsung TVs that are still starting up can forget earlier approvals. Also set **Access Notification → First Time Only** (TV: Settings → General → External Device Manager → Device Connection Manager). The add-on **Log** shows "the TV accepted the saved token" when it works. |
 | Home Assistant also asks to **Allow** | That prompt is from a Home Assistant TV integration (the built-in **Samsung Smart TV**, or the community **SamsungTV Smart** from HACS), not Family Remote, which always shows as "Family Remote". It keeps its own approval and reconnects on its own schedule. If Family Remote covers what you used it for, disable it: Settings → Devices & services → (the integration) → ⋮ → **Disable**. Otherwise press Allow for it once so it shows up in the TV's Device List. |
 | Shows are all "Sample" titles | Add `tmdb_api_key`. |
+| "Type on TV" says the app uses its own keyboard | Set that app's keyboard up once (see *Typing searches into apps*). |
+| Typing picks the wrong letters | Open the app's search with the highlight on the start key before tapping Type. If it's still off, fix the rows or choose **Slow** in the keyboard setup. |
 | Sports says it couldn't load the schedule | ESPN's feed is briefly down or changed. Try again later; the rest of the app is unaffected. |
 | 3D house is slow | Re-export the scan with fewer details, or scan one floor at a time. |

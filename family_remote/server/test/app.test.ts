@@ -156,4 +156,28 @@ describe("API", () => {
     expect(r.statusCode).toBe(200);
     expect(Date.now() - t0).toBeLessThan(500);
   });
+
+  it("types for real when the TV keyboard is up, presses letters with a saved layout, explains otherwise", async () => {
+    const ctx = await setup();
+    const family = (await ctx.login("1234")).cookie!;
+    const post = (url: string, payload: object, cookie = family) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: cookie }, payload });
+    expect((await post("/api/tv/text", { text: "Bluey", service: "hulu" })).json().mode).toBe("typed");
+
+    ctx.tv.imeOpen = false; // Hulu's own keyboard
+    const no = await post("/api/tv/text", { text: "Bluey", service: "hulu" });
+    expect(no.statusCode).toBe(409);
+    expect(no.json().error).toMatch(/Hulu uses its own keyboard/);
+
+    const admin = (await ctx.login("9999")).cookie!;
+    const put = await ctx.app.inject({ method: "PUT", url: "/api/tv/keyboards/hulu", cookies: { fr_session: admin }, payload: { rows: ["abcdef", "ghijkl"], start: "a", delayMs: 120 } });
+    expect(put.statusCode).toBe(200);
+    expect((await ctx.app.inject({ method: "PUT", url: "/api/tv/keyboards/hulu", cookies: { fr_session: family }, payload: { rows: ["abc"] } })).statusCode).toBe(403);
+
+    const yes = await post("/api/tv/text", { text: "bag", service: "hulu" });
+    expect(yes.json()).toMatchObject({ mode: "keys", typed: "bag" });
+    await new Promise((r) => setTimeout(r, 1500));
+    const keys = ctx.tv.log.filter((e) => e.type === "key").map((e) => e.key);
+    // b: right, OK; a: left, OK; g: down, OK
+    expect(keys.slice(-6)).toEqual(["KEY_RIGHT", "KEY_ENTER", "KEY_LEFT", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
+  });
 });
