@@ -73,6 +73,8 @@ Easiest on a computer: open the app's address (for example `http://192.168.1.182
 
 In the 3D view, houses with more than one floor get a button per floor that cuts the walls at that level.
 
+**Have a LiDAR scan?** In the designer, with nothing selected, press **Import a scan (.glb)** and pick the file (from Polycam or a similar room-scanning app, exported as **GLTF / .glb**). It turns the scan's rooms, doors, windows and furniture into an editable design: walls the scan didn't have become open-plan gaps, and each object becomes the nearest item from the furniture list. Check it over (small leftover "Room" slivers between walls can be deleted), link your lamps, then **Save**. Undo brings back what was there before.
+
 The design is stored on the Pi with the add-on's other settings. When a design exists, the 3D view shows it instead of an uploaded scan.
 
 ### Option B: scan it with a LiDAR iPhone

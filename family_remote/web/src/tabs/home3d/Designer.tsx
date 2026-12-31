@@ -10,6 +10,7 @@ import { FloorPatternDefs } from "./floorPatterns";
 import { bbox, edgesOf, isAxisRect, labelPoint, pointInPolygon, polygonArea, projectOnSegment, wallAngle, type P2 } from "./geometry";
 import { DollhouseControls, Lighting, PlanHouseModel, type ModelBounds } from "./HouseScene";
 import { levelElevation, SLAB, WALL_THICKNESS, wallSegments } from "./planScene";
+import { readScanFile } from "./readScan";
 
 /* ---------- helpers ---------- */
 
@@ -85,6 +86,7 @@ export function Designer({ initial, onClose, onSaved }: { initial: HousePlan; on
   const [mode, setMode] = useState<"plan" | "3d">("plan");
   const [units, setUnits] = useState<Units>(() => (localStorage.getItem("fr:units") as Units) || "ft");
   const [saving, setSaving] = useState(false);
+  const [fitKey, setFitKey] = useState(0); // bump to re-fit the plan view
   const dirty = plan !== saved;
 
   const snapRoom = units === "ft" ? FT / 2 : 0.25; // 6 inches or 25 cm
@@ -375,6 +377,7 @@ export function Designer({ initial, onClose, onSaved }: { initial: HousePlan; on
             onCommit={commit}
             onDropFurniture={(type, p) => CATALOG_BY_TYPE[type] && addItem(CATALOG_BY_TYPE[type]!, p)}
             viewCenter={viewCenter}
+            fitKey={fitKey}
           />
         ) : (
           <Preview3D plan={plan} level={level} />
@@ -396,6 +399,20 @@ export function Designer({ initial, onClose, onSaved }: { initial: HousePlan; on
           onRotate={rotate}
           onUnits={setUnitsSaved}
           onPlan={(p) => commit(p)}
+          onImport={async (file) => {
+            try {
+              const { plan: imported, summary } = await readScanFile(file);
+              if ((plan.rooms.length || plan.items.length) && !window.confirm("Replace your current design with the scan? (You can press Undo to get it back.)")) return;
+              commit(imported);
+              setSel(null);
+              setLevel(imported.levels[0]!.id);
+              setMode("plan");
+              setFitKey((k) => k + 1);
+              toast(`Imported ${summary.rooms} rooms, ${summary.doors} doors, ${summary.windows} windows and ${summary.items} items. Check it over, then Save.`);
+            } catch (e) {
+              toast((e as Error).message, "error");
+            }
+          }}
           onClear={() => {
             if (window.confirm("Remove every room, door and piece of furniture from the design (all floors)?")) {
               commit({ ...plan, rooms: [], doors: [], items: [] });
@@ -481,6 +498,7 @@ function PlanCanvas({
   onCommit,
   onDropFurniture,
   viewCenter,
+  fitKey,
 }: {
   plan: HousePlan;
   level: string;
@@ -496,6 +514,7 @@ function PlanCanvas({
   onCommit: (p: HousePlan, before?: HousePlan) => void;
   onDropFurniture: (type: string, p: Pt) => void;
   viewCenter: React.MutableRefObject<Pt>;
+  fitKey: number;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 }); // measured before the first fit
@@ -521,6 +540,12 @@ function PlanCanvas({
     if (view || size.w < 50) return;
     setView(fitView(plan, size));
   }, [view, size, plan]);
+
+  // Re-fit after an import.
+  useEffect(() => {
+    if (fitKey && size.w >= 50) setView(fitView(planRef.current, size));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey]);
 
   // Leaving "Any shape" throws away an unfinished outline.
   useEffect(() => {
@@ -1060,6 +1085,7 @@ function Inspector({
   onRotate,
   onUnits,
   onPlan,
+  onImport,
   onClear,
 }: {
   plan: HousePlan;
@@ -1075,6 +1101,7 @@ function Inspector({
   onRotate: (deg: number) => void;
   onUnits: (u: Units) => void;
   onPlan: (p: HousePlan) => void;
+  onImport: (file: File) => Promise<void>;
   onClear: () => void;
 }) {
   if (!sel || !selected) {
@@ -1117,6 +1144,7 @@ function Inspector({
             </li>
           </ol>
         </div>
+        <ImportScan onImport={onImport} />
         {(plan.rooms.length > 0 || plan.items.length > 0) && (
           <button className="btn small danger-btn" onClick={onClear}>
             Clear everything
@@ -1242,6 +1270,37 @@ function Inspector({
           Delete
         </button>
       </div>
+    </div>
+  );
+}
+
+function ImportScan({ onImport }: { onImport: (file: File) => Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="field import-scan">
+      <span>Start from a room scan</span>
+      <button className="btn small" disabled={busy} onClick={() => input.current?.click()}>
+        <Icon name="upload" size={16} /> {busy ? "Reading scan…" : "Import a scan (.glb)"}
+      </button>
+      <small className="muted">Turns a LiDAR room scan (for example from Polycam, exported as GLTF / .glb) into rooms, doors, windows and furniture you can edit.</small>
+      <input
+        ref={input}
+        type="file"
+        accept=".glb,model/gltf-binary"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          setBusy(true);
+          try {
+            await onImport(f);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

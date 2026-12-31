@@ -111,6 +111,23 @@ export const CATALOG: CatalogItem[] = [
   { type: "tv", label: "TV + stand", group: "Living", w: 1.6, d: 0.42, icon: "tv", markerY: () => 1.3, parts: (w, d) => [box([w, 0.5, d], [0, 0.25, 0], C.black), box([w * 0.85, 0.62, 0.05], [0, 0.85, -d / 2 + 0.12], "#1a1c22"), box([0.3, 0.05, 0.2], [0, 0.52, -d / 2 + 0.12], C.black)] },
   { type: "bookshelf", label: "Bookshelf", group: "Living", w: 0.9, d: 0.35, icon: "list", markerY: () => 1.9, parts: (w, d) => [box([w, 1.8, d], [0, 0.9, 0], C.wood), ...[0.4, 0.8, 1.2, 1.6].map((y) => box([w - 0.06, 0.25, 0.02], [0, y - 0.12, d / 2 - 0.01], C.terracotta))] },
   { type: "rug", label: "Rug", group: "Living", w: 2.0, d: 1.4, icon: "menu", markerY: () => 0.1, parts: (w, d) => [box([w, 0.012, d], [0, 0.006, 0], "#b6a48e")] },
+  { type: "side_table", label: "Side table", group: "Living", w: 0.5, d: 0.5, icon: "list", markerY: () => 0.7, parts: table(0.55, C.wood, C.darkWood) },
+  { type: "tv_wall", label: "Wall TV", group: "Living", w: 1.4, d: 0.1, icon: "tv", markerY: () => 1.6, parts: (w, d) => [box([w, w * 0.57, Math.min(d, 0.06)], [0, 1.2 + w * 0.285, -d / 2 + 0.03], "#1a1c22")] },
+  {
+    type: "fireplace",
+    label: "Fireplace",
+    group: "Living",
+    w: 1.5,
+    d: 0.5,
+    icon: "flame",
+    markerY: () => 1.3,
+    parts: (w, d) => [
+      box([w, 1.1, d], [0, 0.55, 0], "#c9c2b6"),
+      box([w * 0.5, 0.55, 0.04], [0, 0.42, d / 2 - 0.01], "#2a2321"),
+      box([w * 0.4, 0.08, 0.05], [0, 0.2, d / 2 - 0.01], "#e0763a"),
+      box([w + 0.1, 0.06, d + 0.08], [0, 1.13, 0.02], C.darkWood),
+    ],
+  },
   // Dining & office
   { type: "dining_table", label: "Dining table", group: "Dining & office", w: 1.6, d: 0.9, icon: "fork", markerY: () => 0.9, parts: table(0.75, C.wood, C.darkWood) },
   { type: "round_table", label: "Round table", group: "Dining & office", w: 1.0, d: 1.0, icon: "fork", markerY: () => 0.9, parts: (w, d) => [cyl(Math.min(w, d) / 2, 0.04, [0, 0.73, 0], C.wood, undefined, 32), cyl(0.05, 0.71, [0, 0.355, 0], C.darkWood), cyl(0.25, 0.03, [0, 0.015, 0], C.darkWood, undefined, 24)] },
@@ -120,6 +137,10 @@ export const CATALOG: CatalogItem[] = [
   // Kitchen
   { type: "counter", label: "Counter", group: "Kitchen", w: 2.0, d: 0.62, icon: "fork", markerY: () => 1.0, parts: cabinet(0.88, C.white, "#3d3f44") },
   { type: "island", label: "Island", group: "Kitchen", w: 1.8, d: 0.9, icon: "fork", markerY: () => 1.0, parts: cabinet(0.88, C.lightWood, "#e6e3dc") },
+  { type: "sink", label: "Kitchen sink", group: "Kitchen", w: 0.8, d: 0.62, icon: "drop", markerY: () => 1.0, parts: (w, d) => [...cabinet(0.88, C.white, "#3d3f44")(w, d), box([w * 0.7, 0.02, d * 0.6], [0, 0.89, 0], C.metal), cyl(0.015, 0.25, [0, 1.0, -d / 2 + 0.08], C.metal)] },
+  { type: "dishwasher", label: "Dishwasher", group: "Kitchen", w: 0.6, d: 0.62, icon: "drop", markerY: () => 1.0, parts: (w, d) => [box([w, 0.86, d], [0, 0.43, 0], "#cfd2d6"), box([w * 0.8, 0.03, 0.03], [0, 0.78, d / 2 + 0.015], C.metal), box([w, 0.02, d], [0, 0.89, 0], "#3d3f44")] },
+  { type: "wall_cabinet", label: "Wall cabinet", group: "Kitchen", w: 0.8, d: 0.35, icon: "list", markerY: () => 1.9, parts: (w, d) => [box([w, 0.72, d], [0, 1.86, 0], C.white), box([0.02, 0.6, 0.01], [0, 1.86, d / 2 + 0.005], "#c9c9c4")] },
+  { type: "tall_cabinet", label: "Tall cabinet", group: "Kitchen", w: 0.6, d: 0.6, icon: "list", markerY: () => 2.2, parts: cabinet(2.1, C.white) },
   { type: "fridge", label: "Fridge", group: "Kitchen", w: 0.85, d: 0.72, icon: "fork", markerY: () => 1.9, parts: (w, d) => [box([w, 1.8, d], [0, 0.9, 0], "#d7dadf"), box([0.03, 0.5, 0.03], [w / 2 - 0.08, 1.2, d / 2 + 0.015], C.metal)] },
   { type: "stove", label: "Stove", group: "Kitchen", w: 0.76, d: 0.65, icon: "flame", markerY: () => 1.0, parts: (w, d) => [box([w, 0.9, d], [0, 0.45, 0], "#cfd2d6"), box([w, 0.02, d], [0, 0.91, 0], C.black)] },
   { type: "bar_stool", label: "Bar stool", group: "Kitchen", w: 0.4, d: 0.4, icon: "list", markerY: () => 0.9, parts: () => [cyl(0.19, 0.06, [0, 0.72, 0], C.darkWood, undefined, 20), cyl(0.025, 0.7, [0, 0.35, 0], C.metal), cyl(0.18, 0.02, [0, 0.01, 0], C.metal, undefined, 20)] },
@@ -137,6 +158,20 @@ export const CATALOG: CatalogItem[] = [
   { type: "plug", label: "Smart plug / device", group: "Lights & devices", w: 0.25, d: 0.25, icon: "plug", markerY: () => 0.4, parts: () => [box([0.12, 0.12, 0.06], [0, 0.35, 0], C.white)] },
   { type: "thermostat", label: "Thermostat", group: "Lights & devices", w: 0.2, d: 0.12, icon: "thermo", markerY: () => 1.45, parts: () => [box([0.12, 0.12, 0.03], [0, 1.45, 0], C.white)] },
   // Other
+  {
+    type: "steps",
+    label: "A few steps",
+    group: "Other",
+    w: 1.0,
+    d: 0.9,
+    icon: "up",
+    markerY: () => 0.6,
+    parts: (w, d) => {
+      const steps = 3;
+      const run = d / steps;
+      return Array.from({ length: steps }, (_, i) => box([w, 0.17 * (i + 1), run], [0, (0.17 * (i + 1)) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood));
+    },
+  },
   {
     type: "stairs",
     label: "Stairs (going up)",

@@ -546,3 +546,4 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
   .designer-top .level-picker { order: 10; flex-basis: 100%; }
   .designer-top .level-picker .segmented { max-width: none; flex: 1; }
 }
+.import-scan .btn { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
