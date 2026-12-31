@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, routineMessage, typeOnTv, type RoutineInfo, type Favorite, type Title, type TitleDetails } from "../api";
+import { api, searchOnTv, typeOnTv, type Favorite, type Title, type TitleDetails } from "../api";
 import { getState, toast, useStore } from "../store";
 import { Icon } from "./Icon";
+import { MiniRemote } from "./MiniRemote";
 import { Sheet } from "./Sheet";
 
 /** Show details + "Play on TV". */
@@ -11,7 +12,7 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
   const [details, setDetails] = useState<TitleDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inList, setInList] = useState(false);
-  const [typeHint, setTypeHint] = useState<{ service: string; serviceId: string; text: string } | null>(null);
+  const [typeHint, setTypeHint] = useState<{ service: string; serviceId: string; text: string; canSearch: boolean } | null>(null);
 
   useEffect(() => {
     setDetails(null);
@@ -37,10 +38,8 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
     const svc = services.find((s) => s.id === serviceId);
     try {
       toast(`Opening ${svc?.name}…`);
-      const r = await api.post<{ mode: "deeplink" | "app"; routine: RoutineInfo }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title });
-      const msg = routineMessage(svc?.name ?? serviceId, r.routine);
-      if (msg) toast(msg);
-      if (r.mode === "app") setTypeHint({ service: svc?.name ?? serviceId, serviceId, text: t.title });
+      const r = await api.post<{ mode: "deeplink" | "app"; canSearch: boolean }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title });
+      if (r.mode === "app") setTypeHint({ service: svc?.name ?? serviceId, serviceId, text: t.title, canSearch: r.canSearch });
       else {
         toast(`Playing on ${svc?.name}`);
         onClose();
@@ -63,7 +62,7 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
   const typeTitle = async () => {
     if (!typeHint) return;
     try {
-      toast(await typeOnTv(typeHint.text, typeHint.serviceId));
+      toast(typeHint.canSearch ? await searchOnTv(typeHint.serviceId, typeHint.text) : await typeOnTv(typeHint.text, typeHint.serviceId));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -84,11 +83,18 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
 
         {typeHint ? (
           <div className="type-hint">
-            <p>
-              <b>{typeHint.service}</b> is opening. Go to its search screen (highlight on the keyboard's first key), then:
-            </p>
+            {typeHint.canSearch ? (
+              <p>
+                <b>{typeHint.service}</b> is opening. If it asks, pick your profile with the arrows below. Once its Home screen shows, tap:
+              </p>
+            ) : (
+              <p>
+                <b>{typeHint.service}</b> is opening. Use the arrows below to go to its search screen, then:
+              </p>
+            )}
+            <MiniRemote />
             <button className="btn primary wide" onClick={typeTitle}>
-              <Icon name="keyboard" size={18} /> Type “{typeHint.text}” on TV
+              <Icon name={typeHint.canSearch ? "search" : "keyboard"} size={18} /> {typeHint.canSearch ? "Search for" : "Type"} “{typeHint.text}”{typeHint.canSearch ? "" : " on TV"}
             </button>
             {!getState().deepLinks && <p className="muted small">Tip: add a free Watchmode key in the add-on settings to jump straight to shows on Netflix.</p>}
           </div>

@@ -295,3 +295,11 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .kb-fields label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 .kb-fields input { width: 44px; text-align: center; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px; font-size: 16px; }
 .kb-actions { margin-top: 12px; }
+
+/* Small remote inside pop-up panels (pick a profile without leaving the show) */
+.mini-remote { display: flex; align-items: center; justify-content: center; gap: 22px; margin: 12px 0 14px; }
+.mini-dpad { display: grid; grid-template: repeat(3, 46px) / repeat(3, 46px); background: var(--bg); border-radius: 50%; padding: 4px; }
+.mini-dpad button { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--muted); }
+.mini-dpad button:active { background: var(--line); color: var(--text); }
+.mini-dpad .up { grid-area: 1 / 2; } .mini-dpad .left { grid-area: 2 / 1; } .mini-dpad .right { grid-area: 2 / 3; } .mini-dpad .down { grid-area: 3 / 2; }
+.mini-dpad .ok { grid-area: 2 / 2; background: var(--panel-2) !important; color: var(--text) !important; font-weight: 750; font-size: 14px; }

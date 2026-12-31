@@ -23,6 +23,7 @@ async function setup(pins = { familyPin: "1234", adminPin: "9999" }) {
     catalogIsSample: true,
     watchmode: null,
     sports: new Sports(["hulu", "netflix", "disney"], true, ["nfl"], (async () => new Response(JSON.stringify({ events: [] }))) as any),
+    searchSettleMs: 50,
   });
   const login = async (pin: string) => {
     const r = await app.inject({ method: "POST", url: "/api/login", payload: { pin, name: "Kid" } });
@@ -181,36 +182,32 @@ describe("API", () => {
     expect(keys.slice(-6)).toEqual(["KEY_RIGHT", "KEY_ENTER", "KEY_LEFT", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
   });
 
-  it("records 'pick profile → Search' once and replays it for shows and games, not app buttons", async () => {
+  it("Play reopens the app fresh; 'Search for' then goes to Search and types (not from app buttons)", async () => {
     const ctx = await setup();
-    const admin = (await ctx.login("9999")).cookie!;
-    const post = (url: string, payload: object) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: admin }, payload });
+    const family = (await ctx.login("1234")).cookie!;
+    const post = (url: string, payload: object) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: family }, payload });
+    const keys = () => ctx.tv.log.filter((e) => e.type === "key").map((e) => e.key);
 
-    // Record: the add-on closes and reopens Hulu, then captures the presses.
-    expect((await post("/api/tv/record/start", { service: "hulu" })).statusCode).toBe(200);
-    expect(ctx.tv.log.some((e) => e.type === "close")).toBe(true);
-    await post("/api/tv/key", { key: "KEY_ENTER" }); // pick profile
-    await post("/api/tv/key", { key: "KEY_LEFT" }); // open menu
-    await post("/api/tv/key", { key: "KEY_ENTER" }); // Search
-    const stop = await post("/api/tv/record/stop", { save: true });
-    expect(stop.json()).toMatchObject({ saved: true, steps: 3 });
-
-    // The Remote's Hulu button just opens the app.
-    ctx.tv.log.length = 0;
-    const plain = await post("/api/tv/launch", { service: "hulu" });
-    expect(plain.json().routine).toBeNull();
+    // The Remote's Disney+ button just opens it.
+    const plain = await post("/api/tv/launch", { service: "disney" });
+    expect(plain.json().canSearch).toBe(false);
     expect(ctx.tv.log.some((e) => e.type === "close")).toBe(false);
 
-    // A show: close, fresh open, then the recorded presses (each at least 0.6 s apart).
+    // Play on Disney+: close, reopen fresh, no presses yet (the person picks a profile first).
     ctx.tv.log.length = 0;
-    const play = await post("/api/tv/play", { service: "hulu", mediaType: "tv", tmdbId: 1, title: "Bluey" });
-    expect(play.json().routine).toMatchObject({ seconds: 2 });
+    const play = await post("/api/tv/play", { service: "disney", mediaType: "tv", tmdbId: 1, title: "Bluey" });
+    expect(play.json()).toMatchObject({ mode: "app", canSearch: true });
     expect(ctx.tv.log[0]).toMatchObject({ type: "close" });
-    await new Promise((r) => setTimeout(r, 2200));
-    expect(ctx.tv.log.filter((e) => e.type === "key").map((e) => e.key)).toEqual(["KEY_ENTER", "KEY_LEFT", "KEY_ENTER"]);
+    expect(keys()).toEqual([]);
 
-    // Sports "Watch" uses it too.
-    const watch = await post("/api/tv/launch", { service: "hulu", routine: true });
-    expect(watch.json().routine).toMatchObject({ seconds: 2 });
+    // Search for "Bluey": Left, Up, OK, then the built-in Disney+ keyboard (starts on space bar).
+    ctx.tv.imeOpen = false;
+    const search = await post("/api/tv/search", { service: "disney", text: "e" });
+    expect(search.json()).toMatchObject({ mode: "keys", typed: "e" });
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(keys()).toEqual(["KEY_LEFT", "KEY_UP", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
+
+    // Sports Watch reopens fresh too.
+    expect((await post("/api/tv/launch", { service: "disney", fresh: true })).json().canSearch).toBe(true);
   }, 10_000);
 });

@@ -138,10 +138,8 @@ export async function typeOnTv(text: string, service?: string | null): Promise<s
   return r.mode === "keys" ? `Picking “${r.typed}” on the TV's keyboard… (about ${r.seconds} s)` : "Typed on TV";
 }
 
-export type RoutineInfo = { seconds: number } | { skipped: "already_open" } | null | undefined;
-/** What to tell people after opening an app for a specific show/game. */
-export function routineMessage(name: string, r: RoutineInfo): string | null {
-  if (r && "seconds" in r) return `Opening ${name} and going to Search… (about ${r.seconds} s)`;
-  if (r && "skipped" in r) return `${name} was already open — go to its Search screen`;
-  return null;
+/** "Search for …": go to the app's Search screen and type there (the app must be on its Home screen). */
+export async function searchOnTv(service: string, text: string): Promise<string> {
+  const r = await api.post<{ mode: "typed" | "keys"; typed?: string; seconds: number }>("/api/tv/search", { service, text });
+  return r.mode === "keys" ? `Going to Search and typing “${r.typed}”… (about ${r.seconds} s)` : `Searching for “${text}”…`;
 }

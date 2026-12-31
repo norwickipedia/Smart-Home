@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, routineMessage, typeOnTv, type Game, type RoutineInfo } from "../api";
+import { api, searchOnTv, typeOnTv, type Game } from "../api";
 import { Icon } from "../components/Icon";
+import { MiniRemote } from "../components/MiniRemote";
 import { Sheet } from "../components/Sheet";
 import { toast, useStore } from "../store";
 
@@ -27,7 +28,7 @@ export function SportsTab() {
   const [mineOnly, setMineOnly] = useState(() => localStorage.getItem("fr:sportsMine") !== "0");
   const [games, setGames] = useState<Game[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [watching, setWatching] = useState<{ game: Game; option: Game["watch"][number] } | null>(null);
+  const [watching, setWatching] = useState<{ game: Game; option: Game["watch"][number]; canSearch: boolean } | null>(null);
 
   useEffect(() => localStorage.setItem("fr:sportsMine", mineOnly ? "1" : "0"), [mineOnly]);
 
@@ -59,10 +60,8 @@ export function SportsTab() {
     const svc = services.find((s) => s.id === option.service);
     try {
       toast(`Opening ${svc?.name ?? option.service}…`);
-      const r = await api.post<{ routine: RoutineInfo }>("/api/tv/launch", { service: option.service, routine: true });
-      const msg = routineMessage(svc?.name ?? option.service, r.routine);
-      if (msg) toast(msg);
-      setWatching({ game, option });
+      const r = await api.post<{ canSearch: boolean }>("/api/tv/launch", { service: option.service, fresh: true });
+      setWatching({ game, option, canSearch: r.canSearch });
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -163,15 +162,15 @@ function TeamLogo({ team }: { team: Game["home"] }) {
   return <img src={team.logo} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
-function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Game["watch"][number] } | null; onClose: () => void }) {
+function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Game["watch"][number]; canSearch: boolean } | null; onClose: () => void }) {
   const services = useStore((s) => s.services);
   if (!watching) return null;
-  const { game, option } = watching;
+  const { game, option, canSearch } = watching;
   const svc = services.find((s) => s.id === option.service);
   const findChannel = option.search === option.channel;
   const type = async () => {
     try {
-      toast(await typeOnTv(option.search, option.service));
+      toast(canSearch ? await searchOnTv(option.service, option.search) : await typeOnTv(option.search, option.service));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -189,8 +188,10 @@ function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Gam
             ? "Live games are usually right on the home screen. If not, open Search and:"
             : "Open the app's Search, then:"}
       </p>
+      {canSearch && <p className="muted small">If it asks, pick your profile with the arrows below. Once its Home screen shows, tap Search.</p>}
+      <MiniRemote />
       <button className="btn primary wide" onClick={type}>
-        <Icon name="keyboard" size={18} /> Type “{option.search}” on TV
+        <Icon name={canSearch ? "search" : "keyboard"} size={18} /> {canSearch ? "Search for" : "Type"} “{option.search}”{canSearch ? "" : " on TV"}
       </button>
     </Sheet>
   );

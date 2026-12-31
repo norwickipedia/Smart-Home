@@ -122,7 +122,7 @@ export async function buildApp(deps: AppDeps) {
   };
 
   /** Open a service's app, confirming it came up; a clear error if the TV ignores it. */
-  const openService = async (serviceId: string, contentId: string | null = null, opts: { routine?: boolean; fresh?: boolean } = {}) => {
+  const openService = async (serviceId: string, contentId: string | null = null, opts: { fresh?: boolean; forceFresh?: boolean } = {}) => {
     const svc = getService(serviceId)!;
     let app = await appFor(svc.id);
     if (!app) {
@@ -131,20 +131,13 @@ export async function buildApp(deps: AppDeps) {
     }
     if (!app) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
     const plan = planLaunch(svc.id, app.appId, contentId, actionTypeFor(app.appType));
-    const routine = routineFor(svc.id);
-    const wantRoutine = Boolean((opts.routine && routine && plan.mode === "app" && !recording) || opts.fresh);
-    // Close the app first so it opens on its profile screen, where the recorded presses start.
-    if (wantRoutine) await deps.tv.closeApp(plan.launch.appId).catch((e) => console.warn(`[tv] couldn't close ${svc.name}: ${(e as Error).message}`));
+    // For a specific show or game, close the app first so it opens fresh (profile screen or Home),
+    // which is where the "Search for …" steps start. Only for apps that have search steps.
+    const closeFirst = opts.forceFresh || (opts.fresh && plan.mode === "app" && Boolean(routineFor(svc.id)));
+    if (closeFirst) await deps.tv.closeApp(plan.launch.appId).catch((e) => console.warn(`[tv] couldn't close ${svc.name}: ${(e as Error).message}`));
     try {
       const res = await deps.tv.openApp(plan.launch.appId, plan.launch.actionType, plan.launch.metaTag);
-      // Replay the recorded "pick profile → Search" presses, but only on a fresh start: from an
-      // app that was already open, we don't know which screen it's on.
-      let routineInfo: { seconds: number } | { skipped: "already_open" } | null = null;
-      if (wantRoutine && routine && !opts.fresh) {
-        if (res.coldStart === false) console.warn(`[tv] ${svc.name} didn't start fresh (the TV wouldn't close it), so its Search steps were skipped`);
-        routineInfo = res.coldStart === false ? { skipped: "already_open" } : { seconds: runRoutine(routine.steps, svc.name) };
-      }
-      return { plan, method: res.method, coldStart: res.coldStart, routine: routineInfo };
+      return { plan, method: res.method, coldStart: res.coldStart, fresh: closeFirst };
     } catch (err) {
       if (err instanceof Conflict) throw err;
       installedAt = 0; // re-read the TV's app list next time
@@ -333,6 +326,30 @@ export async function buildApp(deps: AppDeps) {
       }),
     );
 
+    // "Search for <title>": the app is open on its Home screen (the person already picked a profile),
+    // so press that app's steps to Search, then type the title.
+    api.post(
+      "/api/tv/search",
+      tvAction(async (b) => {
+        const svc = getService(String(b.service ?? ""));
+        if (!svc) throw new BadRequest("Unknown service");
+        const text = String(b.text ?? "").trim();
+        if (!text || text.length > 200) throw new BadRequest("Text must be 1–200 characters");
+        if (Date.now() < typingUntil) throw new Conflict("Still typing the last search on the TV");
+        const routine = routineFor(svc.id);
+        const stepsSeconds = routine ? runRoutine(routine.steps, svc.name) : 0;
+        await routineDone;
+        if (deps.tv.keyboardOpen()) {
+          await deps.tv.sendText(text);
+          return { mode: "typed", seconds: stepsSeconds };
+        }
+        const layout = keyboardFor(svc.id);
+        if (!layout) throw new Conflict(`${svc.name} uses its own keyboard, so typed text can't reach it. Use the arrows to pick letters, or an admin can set up its keyboard under ? on the Remote tab.`);
+        const typing = pressLetters(layout, text);
+        return { ...typing, seconds: stepsSeconds + typing.seconds };
+      }),
+    );
+
     // ----- Recording "pick profile → Search" (admin) -----
     api.get("/api/tv/routines", { preHandler: requireAdmin }, async () => ({
       routines: Object.fromEntries(Object.entries(routines.get()).map(([k, v]) => [k, { steps: v.steps.length, seconds: routineSeconds(v.steps), recordedAt: v.recordedAt }])),
@@ -346,7 +363,7 @@ export async function buildApp(deps: AppDeps) {
         if (!svc) throw new BadRequest("Unknown service");
         recording = null;
         await ensureOn();
-        const opened = await openService(svc.id, null, { fresh: true });
+        const opened = await openService(svc.id, null, { forceFresh: true });
         if (opened.coldStart === false) throw new Conflict(`${svc.name} was already open and the TV wouldn't close it. Exit it on the TV (hold Back), then try again.`);
         // Timing starts once the app is up; the first pause covers the profile screen loading.
         recording = { service: svc.id, steps: [], last: Date.now() };
@@ -427,9 +444,10 @@ export async function buildApp(deps: AppDeps) {
         const svc = getService(String(b.service ?? ""));
         if (!svc) throw new BadRequest("Unknown service");
         await ensureOn();
-        // routine: true from Sports "Watch" (not from the Remote's app buttons).
-        const { method, routine } = await openService(svc.id, null, { routine: b.routine === true });
-        return { ok: true, service: svc.id, method, routine };
+        // fresh: true from Sports "Watch" (not from the Remote's app buttons): reopen the app so
+        // "Search for …" can start from its Home screen.
+        const { method, fresh } = await openService(svc.id, null, { fresh: b.fresh === true });
+        return { ok: true, service: svc.id, method, canSearch: fresh };
       }),
     );
     api.post(
@@ -444,8 +462,8 @@ export async function buildApp(deps: AppDeps) {
         if (deps.watchmode?.enabled && Number.isFinite(tmdbId)) {
           contentId = (await deps.watchmode.contentIds(mediaType, tmdbId).catch(() => ({}) as Record<string, string>))[svc.id] ?? null;
         }
-        const { plan, routine } = await openService(svc.id, contentId, { routine: true });
-        return { ok: true, routine, mode: plan.mode, service: svc.id, title: String(b.title ?? "") };
+        const { plan, fresh } = await openService(svc.id, contentId, { fresh: true });
+        return { ok: true, canSearch: fresh, mode: plan.mode, service: svc.id, title: String(b.title ?? "") };
       }),
     );
 
