@@ -14,7 +14,7 @@ import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
 import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
 import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, type ResolvedApp } from "./tv/apps.js";
 import { planLaunch } from "./tv/deeplink.js";
-import { TEMPLATES, normalizeForLayout, planKeystrokes, validateLayout, type KeyboardLayout } from "./tv/keyboard.js";
+import { BUILT_IN_KEYBOARDS, TEMPLATES, normalizeForLayout, planKeystrokes, validateLayout, type KeyboardLayout } from "./tv/keyboard.js";
 import { JsonStore } from "./store.js";
 import { DEFAULT_ROUTINES } from "./tv/routines.js";
 import type { Sports } from "./sports/espn.js";
@@ -34,6 +34,8 @@ export interface AppDeps {
   sports: Sports;
   /** From the tv_app_ids option. */
   appOverrides?: Record<string, string>;
+  /** Pause after the 'go to Search' presses before typing (tests shorten it). */
+  searchSettleMs?: number;
 }
 
 export async function buildApp(deps: AppDeps) {
@@ -72,6 +74,7 @@ export async function buildApp(deps: AppDeps) {
   // Keyboards of apps that draw their own (set up by an admin), and the one typing job allowed at a time.
   const keyboards = new JsonStore<Record<string, KeyboardLayout>>(deps.dataDir, "keyboards.json", {});
   let typingUntil = 0;
+  const keyboardFor = (id: string) => keyboards.get()[id] ?? BUILT_IN_KEYBOARDS[id];
   const pressLetters = (layout: KeyboardLayout, text: string) => {
     const typed = normalizeForLayout(layout, text);
     const keys = planKeystrokes(layout, text);
@@ -103,6 +106,7 @@ export async function buildApp(deps: AppDeps) {
   const routines = new JsonStore<Record<string, { steps: Step[]; recordedAt: string }>>(deps.dataDir, "app-routines.json", {});
   let recording: { service: string; steps: Step[]; last: number } | null = null;
   let routineDone: Promise<void> = Promise.resolve();
+  const SEARCH_SETTLE_MS = deps.searchSettleMs ?? 1500;
   const routineSeconds = (steps: Step[]) => Math.ceil(steps.reduce((t, s) => t + s.waitMs, 0) / 1000);
   const runRoutine = (steps: Step[]) => {
     routineDone = (async () => {
@@ -110,6 +114,7 @@ export async function buildApp(deps: AppDeps) {
         await new Promise((r) => setTimeout(r, st.waitMs));
         await deps.tv.sendKey(st.key).catch(() => {});
       }
+      await new Promise((r) => setTimeout(r, SEARCH_SETTLE_MS)); // let the search screen and keyboard appear
     })();
     return routineSeconds(steps);
   };
@@ -316,7 +321,7 @@ export async function buildApp(deps: AppDeps) {
         // Otherwise the app draws its own keyboard: press the letters if we know its layout.
         const serviceId = getService(String(b.service ?? ""))?.id ?? deps.tv.status().currentService ?? null;
         const svc = serviceId ? getService(serviceId) : undefined;
-        const layout = serviceId ? keyboards.get()[serviceId] : undefined;
+        const layout = serviceId ? keyboardFor(serviceId) : undefined;
         if (!svc || !layout) {
           const who = svc?.name ?? "This app";
           throw new Conflict(`${who} uses its own keyboard, so typed text can't reach it. Use the arrows to pick letters, or an admin can set up its keyboard under ? on the Remote tab.`);
@@ -363,7 +368,7 @@ export async function buildApp(deps: AppDeps) {
     });
 
     // ----- Keyboards for apps that draw their own (admin setup) -----
-    api.get("/api/tv/keyboards", { preHandler: requireAdmin }, async () => ({ layouts: keyboards.get(), templates: TEMPLATES }));
+    api.get("/api/tv/keyboards", { preHandler: requireAdmin }, async () => ({ layouts: { ...BUILT_IN_KEYBOARDS, ...keyboards.get() }, builtIn: Object.keys(BUILT_IN_KEYBOARDS), templates: TEMPLATES }));
     api.put<{ Params: { service: string } }>("/api/tv/keyboards/:service", { preHandler: requireAdmin }, async (req, reply) => {
       const svc = getService(req.params.service);
       if (!svc) return reply.code(404).send({ error: "Unknown service" });
@@ -387,7 +392,7 @@ export async function buildApp(deps: AppDeps) {
         // Test what's in the editor (even unsaved) so the admin can try a layout before saving it.
         let layout: KeyboardLayout | undefined;
         try {
-          layout = b.layout ? validateLayout(b.layout) : keyboards.get()[String(b.service ?? "")];
+          layout = b.layout ? validateLayout(b.layout) : keyboardFor(String(b.service ?? ""));
         } catch (err) {
           throw new BadRequest((err as Error).message);
         }

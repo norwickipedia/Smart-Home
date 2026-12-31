@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeForLayout, planKeystrokes, validateLayout } from "../src/tv/keyboard.js";
+import { BUILT_IN_KEYBOARDS, normalizeForLayout, planKeystrokes, validateLayout } from "../src/tv/keyboard.js";
 
 const grid = validateLayout({ rows: ["abcdef", "ghijkl", "mnopqr", "stuvwx", "yz_"], start: "a", delayMs: 300 });
 
@@ -26,5 +26,30 @@ describe("on-screen keyboard typing", () => {
     expect(() => validateLayout({ rows: [] })).toThrow();
     expect(() => validateLayout({ rows: ["abc"], start: "z" })).toThrow(/start key/);
     expect(validateLayout({ rows: ["A B C"], delayMs: 5 })).toEqual({ rows: ["abc"], start: "a", delayMs: 120 });
+  });
+
+  describe("Disney+ keyboard (as described from the real TV)", () => {
+    const disney = BUILT_IN_KEYBOARDS.disney!;
+    const U = "KEY_UP", D = "KEY_DOWN", L = "KEY_LEFT", R = "KEY_RIGHT", OK = "KEY_ENTER";
+
+    it("starts on the space bar; Down goes to E", () => {
+      expect(planKeystrokes(disney, "e")).toEqual([D, OK]);
+    });
+    it("reaches B through the Back key (Left, then Down lands on B)", () => {
+      expect(planKeystrokes(disney, "b")).toEqual([L, D, OK]);
+    });
+    it("Up from D, E or F goes to the space bar", () => {
+      expect(planKeystrokes(disney, "d e")).toEqual([D, L, OK, U, OK, D, OK]);
+      expect(planKeystrokes(disney, "f e")).toEqual([D, R, OK, U, OK, D, OK]);
+    });
+    it("Up from A goes to Back, so a space after A is Up, Right", () => {
+      expect(planKeystrokes(disney, "a e")).toEqual([L, D, L, OK, U, R, OK, D, OK]);
+    });
+    it("never presses Back, and types digits on the bottom rows", () => {
+      expect(normalizeForLayout(disney, "<Bluey>")).toBe("bluey");
+      const keys = planKeystrokes(disney, "0");
+      expect(keys.at(-1)).toBe(OK);
+      expect(keys.filter((k) => k === D)).toHaveLength(6); // space bar → e → … → bottom row
+    });
   });
 });

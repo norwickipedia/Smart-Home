@@ -14,5 +14,10 @@ export interface Step {
 export const DEFAULT_ROUTINES: Record<string, Step[]> = {
   hulu: [],
   prime: [],
-  disney: [],
+  // Disney+ opens on its Home screen (no profile picker): Left to the menu, Up to Search, OK.
+  disney: [
+    { key: "KEY_LEFT", waitMs: 4000 },
+    { key: "KEY_UP", waitMs: 900 },
+    { key: "KEY_ENTER", waitMs: 900 },
+  ],
 };
