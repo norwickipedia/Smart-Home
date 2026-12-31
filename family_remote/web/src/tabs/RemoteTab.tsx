@@ -74,10 +74,10 @@ export function RemoteTab() {
             {s.name}
           </button>
         ))}
+        <button className="app-chip help" onClick={() => setAppsOpen(true)} aria-label="App won't open? See TV apps">
+          ?
+        </button>
       </div>
-      <button className="tv-apps-link" onClick={() => setAppsOpen(true)}>
-        App won't open? See TV apps
-      </button>
       <TvAppsSheet open={appsOpen} onClose={() => setAppsOpen(false)} />
 
       <div className="segmented center">

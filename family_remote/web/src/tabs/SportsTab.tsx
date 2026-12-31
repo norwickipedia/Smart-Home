@@ -11,7 +11,7 @@ function days() {
   for (let i = -1; i <= 6; i++) {
     const d = new Date();
     d.setDate(d.getDate() + i);
-    const label = i === -1 ? "Yesterday" : i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" });
+    const label = i === -1 ? "Yest." : i === 0 ? "Today" : i === 1 ? "Tmrw" : d.toLocaleDateString(undefined, { weekday: "short" });
     out.push({ date: ymd(d), label });
   }
   return out;

@@ -86,7 +86,8 @@ h2 { margin: 0; }
 .chip.active { background: var(--accent); color: white; }
 .chip.danger { color: var(--danger); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.chips.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; margin: 6px 0 10px; }
+.chips.scroll { flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; } /* wraps: iOS hides sideways scroll bars, so rows looked cut off */
+.day-chips .chip { padding: 7px 11px; }
 .link { color: var(--accent); font-weight: 600; text-decoration: underline; }
 .round { width: 56px; height: 56px; border-radius: 50%; background: var(--panel-2); display: inline-flex; align-items: center; justify-content: center; }
 .round.small { width: 46px; height: 46px; }
@@ -183,26 +184,27 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .no-model ol { text-align: left; color: var(--muted); padding-left: 22px; margin: 0 auto 22px; max-width: 420px; line-height: 1.6; }
 
 /* ---------- Remote ---------- */
-.power { width: 58px; height: 58px; border-radius: 50%; background: #3a1a1a; color: #ff7b7b; display: flex; align-items: center; justify-content: center; }
+.power { width: 50px; height: 50px; flex: none; border-radius: 50%; background: #3a1a1a; color: #ff7b7b; display: flex; align-items: center; justify-content: center; }
 .power.on { background: #183326; color: var(--ok); }
-.app-row { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.app-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0; }
 .app-chip { --brand: #555; padding: 10px 16px; border-radius: 14px; font-weight: 750; font-size: 14px; white-space: nowrap; background: color-mix(in srgb, var(--brand) 28%, var(--panel)); border: 2px solid transparent; }
 .app-chip.active { border-color: var(--brand); }
-.dpad { display: grid; grid-template: repeat(3, 76px) / repeat(3, 76px); justify-content: center; margin: 10px auto; width: max-content; background: var(--panel); border-radius: 50%; padding: 12px; }
+.app-chip.help { padding: 10px 14px; color: var(--muted); background: var(--panel); }
+.dpad { display: grid; grid-template: repeat(3, 62px) / repeat(3, 62px); justify-content: center; margin: 6px auto; width: max-content; background: var(--panel); border-radius: 50%; padding: 8px; }
 .dpad button { display: flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 50%; }
 .dpad button:active { background: var(--panel-2); color: var(--text); }
 .dpad-up { grid-area: 1 / 2; } .dpad-left { grid-area: 2 / 1; } .dpad-right { grid-area: 2 / 3; } .dpad-down { grid-area: 3 / 2; }
 .dpad-ok { grid-area: 2 / 2; background: var(--panel-2) !important; color: var(--text) !important; font-weight: 750; font-size: 18px; }
-.swipepad { height: 252px; margin: 10px 0; border-radius: 26px; background: var(--panel); display: flex; align-items: center; justify-content: center; touch-action: none; transition: box-shadow 0.15s; }
+.swipepad { height: 202px; margin: 6px 0; border-radius: 26px; background: var(--panel); display: flex; align-items: center; justify-content: center; touch-action: none; transition: box-shadow 0.15s; }
 .swipepad[class*="flash-"] { box-shadow: inset 0 0 0 3px var(--accent); }
-.nav-row { margin: 8px 0 14px; }
+.nav-row { margin: 2px 0 6px; }
 .rockers { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rocker { display: flex; flex-direction: column; align-items: center; background: var(--panel); border-radius: 30px; width: 64px; padding: 4px 0; }
-.rocker-btn { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 30px; }
+.rocker-btn { width: 64px; height: 50px; display: flex; align-items: center; justify-content: center; border-radius: 30px; }
 .rocker-btn:active { background: var(--panel-2); }
 .rocker-label { font-size: 11px; font-weight: 750; color: var(--muted); }
-.media-keys { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.keyboard-row { display: flex; align-items: center; gap: 10px; margin-top: 22px; background: var(--panel); border-radius: 16px; padding: 8px 8px 8px 14px; color: var(--muted); }
+.media-keys { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.keyboard-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; background: var(--panel); border-radius: 16px; padding: 8px 8px 8px 14px; color: var(--muted); }
 .keyboard-row input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font-size: 16px; outline: none; }
 
 /* ---------- Shows ---------- */
@@ -269,3 +271,15 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .tv-apps-list li span { color: var(--muted); text-align: right; word-break: break-all; font-variant-numeric: tabular-nums; }
 .tv-apps-list li span.bad { color: #ff7b7b; }
 .tv-apps-list.small li { padding: 7px 0; font-size: 14px; }
+
+/* Remote: tighter header and spacing so every button fits on one screen */
+.remote .page-head { margin: 2px 0 8px; }
+.remote h1 { font-size: 24px; }
+.remote .segmented.center { margin: 8px auto 2px; }
+.content:has(.remote) { padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 8px); }
+/* Short phones (SE, mini): shrink the pad a little more */
+@media (max-height: 760px) {
+  .dpad { grid-template: repeat(3, 58px) / repeat(3, 58px); padding: 8px; }
+  .swipepad { height: 190px; }
+  .rocker-btn { height: 48px; }
+}

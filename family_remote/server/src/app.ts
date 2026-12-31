@@ -81,7 +81,7 @@ export async function buildApp(deps: AppDeps) {
       return { plan, method: res.method };
     } catch {
       installedAt = 0; // re-read the TV's app list next time
-      throw new Error(`The TV didn't open ${svc.name}. An admin can check Remote → TV apps.`);
+      throw new Error(`The TV didn't open ${svc.name}. An admin can tap ? on the Remote tab to check.`);
     }
   };
 
