@@ -67,8 +67,8 @@ afterEach(() => {
   cleanup = [];
 });
 
-async function tvFor(t: { base: string; close: () => void }) {
-  const tv = new SamsungTv({ host: "x", mac: "", name: "FR", dataDir: mkdtempSync(join(tmpdir(), "fr-")), wsBase: `ws://${t.base}`, restBase: `http://${t.base}` });
+async function tvFor(t: { base: string; close: () => void }, dataDir = mkdtempSync(join(tmpdir(), "fr-"))) {
+  const tv = new SamsungTv({ host: "x", mac: "", name: "FR", dataDir, wsBase: `ws://${t.base}`, restBase: `http://${t.base}` });
   tv.verifyMs = 600;
   tv.startMs = 4000;
   cleanup.push(() => { tv.stop(); t.close(); });
@@ -90,6 +90,16 @@ describe("openApp", () => {
     expect(t.tried).toEqual(["ws:DEEP_LINK", "rest"]);
     t.reset();
     expect(await tv.openApp(HULU, "DEEP_LINK")).toEqual({ method: "rest" });
+    expect(t.tried).toEqual(["rest"]);
+    // ...and still remembers after the add-on restarts.
+    const dir = mkdtempSync(join(tmpdir(), "fr-"));
+    const first = await tvFor(t, dir);
+    t.reset();
+    await first.openApp(HULU, "DEEP_LINK");
+    first.stop();
+    const restarted = await tvFor(t, dir);
+    t.reset();
+    expect(await restarted.openApp(HULU, "DEEP_LINK")).toEqual({ method: "rest" });
     expect(t.tried).toEqual(["rest"]);
   });
 

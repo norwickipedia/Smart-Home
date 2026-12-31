@@ -146,4 +146,14 @@ describe("API", () => {
     expect(apps.statusCode).toBe(200);
     expect(apps.json().services.find((s: any) => s.service === "hulu")).toMatchObject({ appId: expect.any(String), source: "installed" });
   });
+
+  it("doesn't make a tap wait when the TV never sends its app list", async () => {
+    const ctx = await setup();
+    ctx.tv.installedApps = () => new Promise(() => {}); // TV never answers
+    const family = (await ctx.login("1234")).cookie!;
+    const t0 = Date.now();
+    const r = await ctx.app.inject({ method: "POST", url: "/api/tv/launch", cookies: { fr_session: family }, payload: { service: "hulu" } });
+    expect(r.statusCode).toBe(200);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
 });

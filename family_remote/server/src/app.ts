@@ -47,14 +47,23 @@ export async function buildApp(deps: AppDeps) {
   // ---------- installed apps on the TV (resolved lazily, refreshed hourly) ----------
   let installed: InstalledApp[] | null = null;
   let installedAt = 0;
-  const refreshInstalled = async () => {
-    installed = (await deps.tv.installedApps().catch(() => null)) ?? installed;
-    installedAt = Date.now();
-  };
+  // The TV's app list is only used to pick app IDs, so never make a tap wait on it:
+  // refresh it in the background, at most every 10 minutes when the TV doesn't answer.
+  let refreshing: Promise<void> | null = null;
+  const refreshInstalled = () =>
+    (refreshing ??= deps.tv
+      .installedApps()
+      .catch(() => null)
+      .then((list) => {
+        installed = list ?? installed;
+        installedAt = Date.now();
+      })
+      .finally(() => (refreshing = null)));
   const appFor = async (serviceId: string): Promise<ResolvedApp | null> => {
     const svc = getService(serviceId);
     if (!svc) return null;
-    if (!installed || Date.now() - installedAt > 3600_000) await refreshInstalled();
+    const stale = Date.now() - installedAt > (installed ? 3600_000 : 600_000);
+    if (stale) void refreshInstalled();
     return resolveApp(svc, installed, deps.appOverrides ?? {});
   };
   /** Open a service's app, confirming it came up; a clear error if the TV ignores it. */
@@ -62,7 +71,7 @@ export async function buildApp(deps: AppDeps) {
     const svc = getService(serviceId)!;
     let app = await appFor(svc.id);
     if (!app) {
-      await refreshInstalled();
+      await refreshInstalled(); // only blocks when we have no ID at all for this service
       app = await appFor(svc.id);
     }
     if (!app) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);

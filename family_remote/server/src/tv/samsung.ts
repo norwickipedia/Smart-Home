@@ -60,7 +60,7 @@ export class SamsungTv implements TvBackend {
   private wsBase: string;
   private restBase: string;
   serviceAppIds = new Map<string, string>(); // service id -> resolved app id, set by the server
-  private workingMethod = new Map<string, string>(); // app id -> launch step that worked last time
+  private methodStore: JsonStore<Record<string, string>>; // app id -> launch step that worked last time (survives restarts)
   private loggedApps = "";
   /** How long to wait for any sign the TV reacted to a launch attempt before trying another method. */
   verifyMs = 5000;
@@ -70,6 +70,7 @@ export class SamsungTv implements TvBackend {
 
   constructor(private opts: SamsungOptions) {
     this.tokenStore = new JsonStore(opts.dataDir, "tv-token.json", {});
+    this.methodStore = new JsonStore(opts.dataDir, "tv-launch-methods.json", {});
     this.wsBase = opts.wsBase ?? `wss://${opts.host}:8002`;
     this.restBase = opts.restBase ?? `http://${opts.host}:8001`;
   }
@@ -288,24 +289,29 @@ export class SamsungTv implements TvBackend {
   }
 
   private async doOpenApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult> {
+    const t0 = Date.now();
     await this.connect();
+    const tConnected = Date.now();
     const other: ActionType = preferred === "DEEP_LINK" ? "NATIVE_LAUNCH" : "DEEP_LINK";
     let steps: { name: string; run: () => Promise<void> }[] = [
       { name: `ws:${preferred}`, run: () => this.sendRaw(msg.launch({ appId, actionType: preferred, metaTag })) },
       { name: "rest", run: () => this.restLaunch(appId) },
       { name: `ws:${other}`, run: () => this.sendRaw(msg.launch({ appId, actionType: other, metaTag })) },
     ];
-    const remembered = this.workingMethod.get(appId);
+    const remembered = this.methodStore.get()[appId];
     if (remembered) steps = [...steps.filter((x) => x.name === remembered), ...steps.filter((x) => x.name !== remembered)];
 
     const before = await this.appStatus(appId);
     if (before === "unsupported") {
       // This TV can't report app status, so we can't verify: send the first method and hope.
       await steps[0]!.run();
+      console.log(`[tv] sent ${steps[0]!.name} for ${appId} after ${tConnected - t0} ms connecting (this TV can't confirm when apps open)`);
       return { method: `${steps[0]!.name} (unverified)` };
     }
+    let sentAt = Date.now();
     for (const step of steps) {
       try {
+        sentAt = Date.now();
         await step.run();
       } catch (err) {
         console.warn(`[tv] ${step.name} launch of ${appId} failed: ${(err as Error).message}`);
@@ -313,8 +319,12 @@ export class SamsungTv implements TvBackend {
       }
       const result = await this.waitForApp(appId, before === "running");
       if (result !== "ignored") {
-        if (remembered !== step.name) console.log(`[tv] ${appId} opened with ${step.name}${result === "starting" ? " (still loading)" : ""}`);
-        this.workingMethod.set(appId, step.name);
+        const secs = (ms: number) => (ms / 1000).toFixed(1);
+        console.log(
+          `[tv] ${appId} ${result === "visible" ? "on screen" : "started (still loading)"} via ${step.name} after ${secs(Date.now() - t0)} s ` +
+            `(connect ${secs(tConnected - t0)} s, launch sent at ${secs(sentAt - t0)} s)`,
+        );
+        if (remembered !== step.name) this.methodStore.set({ ...this.methodStore.get(), [appId]: step.name });
         return { method: step.name };
       }
       console.warn(`[tv] the TV ignored ${step.name} for ${appId}`);
