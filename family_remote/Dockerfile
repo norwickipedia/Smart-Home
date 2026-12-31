@@ -21,6 +21,6 @@ RUN cd server && npm ci --omit=dev --no-audit --no-fund && npm cache clean --for
 COPY --from=build /src/server/dist server/dist
 COPY --from=build /src/web/dist web/dist
 
-LABEL io.hass.type="addon" io.hass.version="0.2.5"
+LABEL io.hass.type="addon" io.hass.version="0.2.6"
 WORKDIR /app/server
 CMD ["node", "dist/index.js"]
