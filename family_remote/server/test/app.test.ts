@@ -200,12 +200,12 @@ describe("API", () => {
     expect(ctx.tv.log[0]).toMatchObject({ type: "close" });
     expect(keys()).toEqual([]);
 
-    // Search for "Bluey": Left, Up, OK, then the built-in Disney+ keyboard (starts on space bar).
+    // Search for "Bluey": Left ×5, Up, OK, then the built-in Disney+ keyboard (starts on space bar).
     ctx.tv.imeOpen = false;
     const search = await post("/api/tv/search", { service: "disney", text: "e" });
     expect(search.json()).toMatchObject({ mode: "keys", typed: "e" });
     await new Promise((r) => setTimeout(r, 1500));
-    expect(keys()).toEqual(["KEY_LEFT", "KEY_UP", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
+    expect(keys()).toEqual(["KEY_LEFT", "KEY_LEFT", "KEY_LEFT", "KEY_LEFT", "KEY_LEFT", "KEY_UP", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
 
     // Sports Watch reopens fresh too.
     expect((await post("/api/tv/launch", { service: "disney", fresh: true })).json().canSearch).toBe(true);
