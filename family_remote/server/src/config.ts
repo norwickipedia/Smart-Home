@@ -1,5 +1,5 @@
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 export interface Config {
   dataDir: string;
@@ -30,7 +30,8 @@ export interface Config {
  * Environment variables override them for local development.
  */
 export function loadConfig(): Config {
-  const dataDir = process.env.DATA_DIR ?? "/data";
+  // resolve() turns a relative path like ./tmp-data into a full one (the web server needs full paths).
+  const dataDir = resolve(process.env.DATA_DIR ?? "/data");
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
 
   let opts: Record<string, unknown> = {};
@@ -71,7 +72,7 @@ export function loadConfig(): Config {
     huluLiveTv: process.env.HULU_LIVE_TV !== undefined ? process.env.HULU_LIVE_TV === "1" : opts.hulu_live_tv === true,
     sportsLeagues: list("SPORTS_LEAGUES", "sports_leagues", ["nfl", "cfb", "nba", "cbb", "mlb", "nhl", "mls", "epl"]),
     tvAppIds: list("TV_APP_IDS", "tv_app_ids", []),
-    webDist: process.env.WEB_DIST ?? join(process.cwd(), "..", "web", "dist"),
+    webDist: resolve(process.env.WEB_DIST ?? join(process.cwd(), "..", "web", "dist")),
     mockHa: process.env.MOCK_HA === "1" || (!haUrl && !haToken),
     mockTv: process.env.MOCK_TV === "1" || !str("TV_HOST", "tv_host"),
     haUrl,
