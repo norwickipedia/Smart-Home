@@ -1,0 +1,95 @@
+# Family Remote
+
+One home-screen app for the whole family:
+
+- **Home**: tap lights, plugs, fans, scenes, the thermostat, locks and the garage. Switch between a room **list** and a **3D dollhouse** of your house.
+- **Remote**: a Samsung TV remote with D-pad or swipe pad, volume, app buttons, and typing into the TV.
+- **Shows**: browse what's on *your* streaming services, tap **Play on TV**, and the TV opens it.
+- **My List**: a shared family watchlist.
+
+---
+
+## 1. Install the add-on
+
+1. Push this repository to GitHub (private is fine if your HA can reach it; public is simplest).
+2. In Home Assistant go to **Settings → Add-ons → Add-on Store → ⋮ → Repositories** and add the repo URL.
+3. Find **Family Remote** in the store, click **Install** (the Pi builds it; first build takes a few minutes), then **Start**.
+   Turn on **Start on boot** and **Watchdog**.
+
+> No GitHub? Copy the `family_remote` folder into the `/addons` share with the Samba or SSH add-on, then **Add-on Store → ⋮ → Check for updates**. It appears under *Local add-ons*.
+
+## 2. Configure (Add-on → Configuration)
+
+| Option | What to put |
+|---|---|
+| `family_pin` | A PIN everyone types once per phone. Leave empty for no PIN (anyone on your Wi-Fi can use it). |
+| `admin_pin` | A second PIN, for you, that unlocks setup: uploading the 3D house and placing devices. |
+| `tv_host` | Your TV's IP address. Reserve it in your router so it never changes. Empty = demo TV. |
+| `tv_mac` | The TV's MAC address (TV: Settings → General → Network → Network Status → IP Settings). Used to turn the TV **on**. |
+| `tmdb_api_key` | Free key from [themoviedb.org](https://www.themoviedb.org/settings/api). Without it you see sample titles. |
+| `watchmode_api_key` | Optional, free at [api.watchmode.com](https://api.watchmode.com/). Lets Netflix titles open directly on the show. |
+| `region` | Your country code for streaming availability, e.g. `US`. |
+| `services` | The streaming services you pay for. |
+| `entity_allowlist` | Which HA devices the family sees. Empty = all lights/switches/fans/scenes/scripts/climate/locks/covers. Supports wildcards: `light.*`, `switch.coffee_maker`, `*kitchen*`. |
+
+Restart the add-on after changing options.
+
+## 3. Get the TV ready (Samsung, 2016 or newer)
+
+On the TV:
+
+1. **Settings → General → External Device Manager → Device Connection Manager**: set *Access Notification* to **First Time Only**.
+2. **Settings → General → Network → Expert Settings → Power On with Mobile**: **On** (this lets the app wake the TV).
+3. With the add-on running and the TV on, open the app's **Remote** tab. The TV asks **"Allow Family Remote?"**. Choose **Allow**. It only asks once.
+
+If you accidentally chose *Deny*: on the TV open **Device Connection Manager → Device List**, set Family Remote to *Allow*, then tap **try again** in the app.
+
+## 4. Put it on everyone's iPhone
+
+1. On the phone (on home Wi-Fi), open **Safari** and go to `http://<your-pi-ip>:8099`
+   (for example `http://192.168.1.20:8099`; `http://homeassistant.local:8099` also works on most networks).
+2. Enter the family PIN.
+3. Tap the **Share** button → **Add to Home Screen** → **Add**.
+
+It now has its own icon and opens full-screen like a regular app. Updates arrive automatically whenever you update the add-on. Nothing needs reinstalling.
+
+## 5. Make the 3D house
+
+1. Use an iPhone or iPad **with LiDAR** (iPhone 12 Pro or newer *Pro* models, iPad Pro).
+2. Scan your home with a 3D room-scanning app (search the App Store for "room scanner" / "3D scanner"). Do one floor at a time or the whole house in one scan.
+3. Export as **GLB**. If the app only exports **USDZ**, convert it to GLB first (for example with Blender: *File → Import → USD*, then *File → Export → glTF 2.0 (.glb)*).
+4. In the app: **Home → 3D → 🔒** → enter the **admin PIN** → **Upload house (.glb)**.
+   The add-on shrinks big scans automatically so they stay smooth on phones (up to 50 MB upload).
+5. Tap **Edit**. Pick a device from the list, then tap where it is in the house. Repeat for each light.
+   Use **⟳ Rotate** to line the house up and **Save this view** to keep the camera angle, then **Save**.
+
+The **Walls** slider cuts the walls lower or higher for the dollhouse look. On a multi-storey scan, sliding it down hides upper floors.
+
+Want to try it first? Tap **Try a demo house**.
+
+**Using it:** tap a light to switch it on/off (it glows when on). Press and hold for brightness and other controls. Locks and garage doors always ask before changing.
+
+## 6. "Play on TV": what to expect
+
+Tapping **Play on Hulu** (etc.) turns the TV on if needed and opens that app.
+
+- **Netflix** (with a Watchmode key): opens directly on the show.
+- **Other apps** (Hulu, Disney+, Prime, Max…): Samsung's apps don't accept links to a specific show from outside, so the app opens and your phone shows **Type "<title>" on TV**. Go to the app's search box on the TV and tap that button; the title is typed for you.
+
+## 7. Using it away from home (later)
+
+Install Tailscale (the **Tailscale** add-on on HA and the Tailscale app on each phone). Then open `http://<pi-tailscale-name>:8099` instead.
+For HTTPS (which also enables the app's offline shell), enable *HTTPS certificates* in Tailscale and use `tailscale serve` (or the Tailscale add-on's proxy setting) to serve port 8099 inside your tailnet. Don't use *Funnel*: that would put the app on the public internet.
+No app changes are needed: phones only ever talk to the Pi.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "Can't reach Home Assistant" | Restart the add-on. Check its **Log** tab. |
+| A device is missing | It's filtered by `entity_allowlist`, hidden in HA, or a sensor (sensors aren't shown). |
+| TV shows "Off" while it's on | Check `tv_host`. The TV and Pi must be on the same network. |
+| TV won't turn on from the app | Check `tv_mac` and *Power On with Mobile*. Some TVs only wake over Ethernet, not Wi-Fi. |
+| A service says "not installed on the TV" | Install that app on the TV, then restart the add-on. |
+| Shows are all "Sample" titles | Add `tmdb_api_key`. |
+| 3D house is slow | Re-export the scan with fewer details, or scan one floor at a time. |

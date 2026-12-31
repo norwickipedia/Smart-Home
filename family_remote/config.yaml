@@ -1,0 +1,47 @@
+name: Family Remote
+version: "0.1.0"
+slug: family_remote
+description: Family phone app for your smart home and Samsung TV — 3D house, TV remote, and shows from your streaming services.
+url: https://github.com/OWNER/family-remote
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+# host_network lets the add-on reach the TV directly and send Wake-on-LAN broadcasts.
+host_network: true
+homeassistant_api: true
+webui: http://[HOST]:[PORT:8099]/
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: Family Remote app (open this on the phones)
+options:
+  family_pin: ""
+  admin_pin: ""
+  tv_host: ""
+  tv_mac: ""
+  tmdb_api_key: ""
+  watchmode_api_key: ""
+  region: US
+  services:
+    - netflix
+    - hulu
+    - disney
+    - prime
+  entity_allowlist: []
+  port: 8099
+schema:
+  family_pin: password?
+  admin_pin: password?
+  tv_host: str?
+  tv_mac: str?
+  tmdb_api_key: password?
+  watchmode_api_key: password?
+  region: match(^[A-Za-z]{2}$)
+  services:
+    - list(netflix|hulu|disney|prime|max|appletv|peacock|paramount|youtube)
+  entity_allowlist:
+    - str
+  port: port

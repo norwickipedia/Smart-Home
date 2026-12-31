@@ -1,0 +1,342 @@
+import { existsSync, createReadStream } from "node:fs";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import cookie from "@fastify/cookie";
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
+import websocket from "@fastify/websocket";
+import type { WebSocket } from "ws";
+import { Auth, COOKIE, LoginError } from "./auth.js";
+import type { Catalog, MediaType } from "./catalog/tmdb.js";
+import type { Watchmode } from "./catalog/watchmode.js";
+import { Favorites } from "./favorites.js";
+import { checkServiceCall, ServiceNotAllowedError, type HomeBackend } from "./home/entities.js";
+import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
+import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
+import { SERVICES, getService, resolveAppId, type InstalledApp } from "./tv/apps.js";
+import { planLaunch } from "./tv/deeplink.js";
+import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
+
+export interface AppDeps {
+  dataDir: string;
+  webDist: string | null;
+  familyPin: string;
+  adminPin: string;
+  services: string[];
+  home: HomeBackend;
+  tv: TvBackend;
+  catalog: Catalog;
+  catalogIsSample: boolean;
+  watchmode: Watchmode | null;
+}
+
+export async function buildApp(deps: AppDeps) {
+  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, disableRequestLogging: true, trustProxy: true, bodyLimit: 1024 * 1024 });
+  const auth = new Auth(deps.dataDir, deps.familyPin, deps.adminPin);
+  const favorites = new Favorites(deps.dataDir);
+  const house = new House(deps.dataDir);
+  const enabled = SERVICES.filter((s) => deps.services.includes(s.id));
+
+  await app.register(cookie);
+  await app.register(websocket);
+  await app.register(multipart, { limits: { fileSize: MAX_MODEL_BYTES, files: 1 } });
+
+  // ---------- installed apps on the TV (resolved lazily, refreshed hourly) ----------
+  let installed: InstalledApp[] | null = null;
+  let installedAt = 0;
+  const appIdFor = async (serviceId: string): Promise<string | null> => {
+    const svc = getService(serviceId);
+    if (!svc) return null;
+    if (!installed || Date.now() - installedAt > 3600_000) {
+      installed = (await deps.tv.installedApps().catch(() => null)) ?? installed;
+      installedAt = Date.now();
+    }
+    return resolveAppId(svc, installed);
+  };
+
+  // ---------- auth ----------
+  const token = (req: FastifyRequest) => req.cookies[COOKIE];
+  const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!auth.session(token(req))) return reply.code(401).send({ error: "Please enter the family PIN" });
+  };
+  const requireAdmin = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!auth.isAdmin(token(req))) return reply.code(403).send({ error: "Enter the admin PIN to change setup" });
+  };
+
+  app.get("/api/session", async (req) => {
+    const s = auth.session(token(req));
+    return { authed: Boolean(s), pinRequired: auth.pinRequired, admin: auth.isAdmin(token(req)), adminPinSet: Boolean(deps.adminPin), name: s?.name ?? null };
+  });
+
+  app.post<{ Body: { pin?: string; name?: string } }>("/api/login", async (req, reply) => {
+    try {
+      const s = auth.login(req.ip, String(req.body?.pin ?? ""), req.body?.name ? String(req.body.name).slice(0, 40) : null, token(req));
+      reply.setCookie(COOKIE, s.token, { path: "/", httpOnly: true, sameSite: "lax", maxAge: 365 * 24 * 3600 });
+      return { ok: true, admin: auth.isAdmin(s.token) };
+    } catch (err) {
+      if (err instanceof LoginError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
+  });
+
+  app.post("/api/logout", async (req, reply) => {
+    auth.logout(token(req));
+    reply.clearCookie(COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
+  // Everything below needs a signed-in phone.
+  await app.register(async (api) => {
+    api.addHook("preHandler", requireAuth);
+
+    api.get("/api/config", async () => ({
+      services: enabled.map((s) => ({ id: s.id, name: s.name, color: s.color })),
+      catalogIsSample: deps.catalogIsSample,
+      deepLinks: Boolean(deps.watchmode?.enabled),
+    }));
+
+    // ----- Home Assistant -----
+    api.get("/api/home", async () => ({ connected: deps.home.connected, areas: deps.home.getAreas(), entities: deps.home.getEntities() }));
+
+    api.post<{ Body: { entity_id: string; service: string; data?: Record<string, unknown> } }>("/api/home/call", async (req, reply) => {
+      const { entity_id, service, data } = req.body ?? ({} as any);
+      if (typeof entity_id !== "string" || typeof service !== "string") return reply.code(400).send({ error: "entity_id and service required" });
+      try {
+        const c = checkServiceCall(entity_id, service, data ?? {});
+        await deps.home.callService(c.domain, c.service, entity_id, c.data);
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof ServiceNotAllowedError) return reply.code(403).send({ error: err.message });
+        return reply.code(502).send({ error: (err as Error).message });
+      }
+    });
+
+    // ----- 3D house -----
+    api.get("/api/house", async () => ({ model: house.modelInfo(), config: house.config() }));
+
+    api.get("/api/house/model.glb", async (req, reply) => {
+      const info = house.modelInfo();
+      if (!info.present) return reply.code(404).send({ error: "No house model uploaded yet" });
+      const etag = `"${info.bytes}-${Date.parse(info.updatedAt!)}"`;
+      if (req.headers["if-none-match"] === etag) return reply.code(304).send();
+      reply.header("content-type", "model/gltf-binary").header("etag", etag).header("cache-control", "private, max-age=0, must-revalidate");
+      return reply.send(createReadStream(house.modelPath));
+    });
+
+    api.put("/api/house", { preHandler: requireAdmin }, async (req, reply) => {
+      try {
+        return { config: house.setConfig(req.body) };
+      } catch (err) {
+        if (err instanceof HouseConfigError) return reply.code(400).send({ error: err.message });
+        throw err;
+      }
+    });
+
+    api.post("/api/house/model", { preHandler: requireAdmin }, async (req, reply) => {
+      const file = await req.file();
+      if (!file) return reply.code(400).send({ error: "Attach a .glb file" });
+      const buf = await file.toBuffer().catch(() => null);
+      if (!buf || file.file.truncated) return reply.code(413).send({ error: `File too large (max ${MAX_MODEL_BYTES / 1024 / 1024} MB)` });
+      try {
+        const result = await house.saveModel(buf);
+        broadcast({ type: "house" });
+        return { ok: true, ...result };
+      } catch (err) {
+        if (err instanceof HouseConfigError) return reply.code(400).send({ error: err.message });
+        throw err;
+      }
+    });
+
+    // A small two-room demo house so the 3D view can be tried before scanning.
+    api.post("/api/house/demo", { preHandler: requireAdmin }, async () => {
+      await house.saveModel(await makeSampleGlb());
+      const ids = new Set(deps.home.getEntities().map((e) => e.entity_id));
+      const lights = deps.home.getEntities().filter((e) => e.domain === "light").map((e) => e.entity_id);
+      // Use the real lights if there are any; demo spots otherwise.
+      const markers = DEMO_MARKERS.map((m, i) => ({ entity_id: ids.has(m.entity_id) ? m.entity_id : lights[i] ?? m.entity_id, position: m.position })).filter((m) => ids.has(m.entity_id));
+      house.setConfig({ markers, camera: null, cutaway: null, rotationY: 0 });
+      broadcast({ type: "house" });
+      return { ok: true };
+    });
+
+    api.delete("/api/house/model", { preHandler: requireAdmin }, async () => {
+      house.deleteModel();
+      broadcast({ type: "house" });
+      return { ok: true };
+    });
+
+    // ----- TV -----
+    api.get("/api/tv", async () => deps.tv.status());
+
+    api.post("/api/tv/pair", async (req, reply) => {
+      try {
+        const tv = deps.tv as TvBackend & { repair?: () => Promise<void> };
+        if ((req.query as any)?.reset === "1" && tv.repair) await tv.repair();
+        else await deps.tv.connect();
+        return deps.tv.status();
+      } catch (err) {
+        return reply.code(502).send({ error: (err as Error).message, status: deps.tv.status() });
+      }
+    });
+
+    const tvAction = (fn: (body: any) => Promise<unknown>) => async (req: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const out = await fn(req.body ?? {});
+        return out ?? { ok: true };
+      } catch (err) {
+        if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
+        return reply.code(502).send({ error: (err as Error).message });
+      }
+    };
+
+    api.post(
+      "/api/tv/key",
+      tvAction(async (b) => {
+        const key = String(b.key ?? "");
+        if (!KEY_PATTERN.test(key)) throw new BadRequest("Unknown key");
+        const cmd = b.cmd === "Press" || b.cmd === "Release" ? b.cmd : "Click";
+        await deps.tv.sendKey(key, cmd);
+      }),
+    );
+    api.post(
+      "/api/tv/text",
+      tvAction(async (b) => {
+        const text = String(b.text ?? "");
+        if (!text || text.length > 200) throw new BadRequest("Text must be 1–200 characters");
+        await deps.tv.sendText(text);
+      }),
+    );
+    api.post(
+      "/api/tv/mouse",
+      tvAction(async (b) => {
+        if (b.click) return void (await deps.tv.click());
+        const dx = clamp(Number(b.dx), -500, 500);
+        const dy = clamp(Number(b.dy), -500, 500);
+        await deps.tv.moveCursor(dx, dy);
+      }),
+    );
+    api.post(
+      "/api/tv/power",
+      tvAction(async (b) => {
+        if (b.on === true) await deps.tv.powerOn();
+        else if (b.on === false) await deps.tv.powerOff();
+        else await deps.tv.sendKey("KEY_POWER");
+        return deps.tv.status();
+      }),
+    );
+    api.post(
+      "/api/tv/launch",
+      tvAction(async (b) => {
+        const svc = getService(String(b.service ?? ""));
+        if (!svc) throw new BadRequest("Unknown service");
+        await ensureOn();
+        const appId = await appIdFor(svc.id);
+        if (!appId) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
+        await deps.tv.launch({ appId, actionType: "DEEP_LINK" });
+        return { ok: true, service: svc.id };
+      }),
+    );
+    api.post(
+      "/api/tv/play",
+      tvAction(async (b) => {
+        const svc = getService(String(b.service ?? ""));
+        if (!svc) throw new BadRequest("Unknown service");
+        const mediaType: MediaType = b.mediaType === "movie" ? "movie" : "tv";
+        const tmdbId = Number(b.tmdbId);
+        await ensureOn();
+        const appId = await appIdFor(svc.id);
+        if (!appId) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
+        let contentId: string | null = null;
+        if (deps.watchmode?.enabled && Number.isFinite(tmdbId)) {
+          contentId = (await deps.watchmode.contentIds(mediaType, tmdbId).catch(() => ({}) as Record<string, string>))[svc.id] ?? null;
+        }
+        const plan = planLaunch(svc.id, appId, contentId);
+        await deps.tv.launch(plan.launch);
+        return { ok: true, mode: plan.mode, service: svc.id, title: String(b.title ?? "") };
+      }),
+    );
+
+    async function ensureOn() {
+      if (deps.tv.status().power !== "on") await deps.tv.powerOn();
+    }
+
+    // ----- Shows -----
+    api.get<{ Params: { service: string }; Querystring: { type?: string; page?: string } }>("/api/shows/service/:service", async (req, reply) => {
+      if (!deps.services.includes(req.params.service)) return reply.code(404).send({ error: "Service not enabled" });
+      const type: MediaType = req.query.type === "movie" ? "movie" : "tv";
+      return deps.catalog.byService(req.params.service, type, clamp(Number(req.query.page ?? 1), 1, 50));
+    });
+    api.get<{ Querystring: { q?: string; page?: string } }>("/api/shows/search", async (req, reply) => {
+      const q = String(req.query.q ?? "").trim();
+      if (!q) return reply.code(400).send({ error: "q required" });
+      return deps.catalog.search(q.slice(0, 100), clamp(Number(req.query.page ?? 1), 1, 20));
+    });
+    api.get<{ Params: { type: string; id: string } }>("/api/shows/:type/:id", async (req, reply) => {
+      const type = req.params.type;
+      const id = Number(req.params.id);
+      if ((type !== "tv" && type !== "movie") || !Number.isInteger(id)) return reply.code(400).send({ error: "bad title" });
+      return deps.catalog.details(type, id);
+    });
+
+    // ----- My List -----
+    api.get("/api/favorites", async () => favorites.list());
+    api.post<{ Body: any }>("/api/favorites", async (req, reply) => {
+      const b: any = req.body ?? {};
+      const id = Number(b.id);
+      if (!Number.isInteger(id) || (b.mediaType !== "tv" && b.mediaType !== "movie")) return reply.code(400).send({ error: "bad title" });
+      const poster = typeof b.poster === "string" && b.poster.startsWith("https://image.tmdb.org/") ? b.poster : null;
+      const out = favorites.add({
+        id,
+        mediaType: b.mediaType,
+        title: String(b.title ?? "").slice(0, 200),
+        poster,
+        year: b.year ? String(b.year).slice(0, 4) : null,
+        addedBy: auth.session(token(req))?.name ?? null,
+      });
+      broadcast({ type: "favorites" });
+      return out;
+    });
+    api.delete<{ Params: { type: string; id: string } }>("/api/favorites/:type/:id", async (req) => {
+      const out = favorites.remove(req.params.type, Number(req.params.id));
+      broadcast({ type: "favorites" });
+      return out;
+    });
+
+    // ----- Live updates -----
+    api.get("/api/ws", { websocket: true }, (socket: WebSocket) => {
+      clients.add(socket);
+      socket.send(JSON.stringify({ type: "tv", status: deps.tv.status() }));
+      socket.on("close", () => clients.delete(socket));
+    });
+  });
+
+  const clients = new Set<WebSocket>();
+  function broadcast(m: object) {
+    const s = JSON.stringify(m);
+    for (const c of clients) if (c.readyState === 1) c.send(s);
+  }
+  deps.home.onChange((entity) => broadcast({ type: "entity", entity }));
+  deps.tv.onStatus((status) => broadcast({ type: "tv", status }));
+
+  // ---------- the phone app itself ----------
+  if (deps.webDist && existsSync(deps.webDist)) {
+    await app.register(fastifyStatic, {
+      root: deps.webDist,
+      setHeaders: (res, path) => {
+        if (path.endsWith("index.html") || path.endsWith("sw.js") || path.endsWith(".webmanifest")) res.setHeader("cache-control", "no-cache");
+        else if (path.includes("/assets/")) res.setHeader("cache-control", "public, max-age=31536000, immutable");
+      },
+    });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith("/api/")) return reply.code(404).send({ error: "Not found" });
+      return reply.sendFile("index.html");
+    });
+  }
+
+  return app;
+}
+
+class BadRequest extends Error {}
+
+function clamp(n: number, lo: number, hi: number) {
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
+}

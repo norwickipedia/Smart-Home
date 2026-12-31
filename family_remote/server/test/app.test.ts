@@ -1,0 +1,122 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { SampleCatalog } from "../src/catalog/tmdb.js";
+import { MockHome } from "../src/home/mock.js";
+import { MockTv } from "../src/tv/mock.js";
+import { makeSampleGlb } from "../src/demo/sampleGlb.js";
+
+async function setup(pins = { familyPin: "1234", adminPin: "9999" }) {
+  const home = new MockHome();
+  const tv = new MockTv();
+  const app = await buildApp({
+    dataDir: mkdtempSync(join(tmpdir(), "fr-")),
+    webDist: null,
+    ...pins,
+    services: ["hulu", "netflix", "disney"],
+    home,
+    tv,
+    catalog: new SampleCatalog(["hulu", "netflix", "disney"]),
+    catalogIsSample: true,
+    watchmode: null,
+  });
+  const login = async (pin: string) => {
+    const r = await app.inject({ method: "POST", url: "/api/login", payload: { pin, name: "Kid" } });
+    return { status: r.statusCode, cookie: r.cookies.find((c) => c.name === "fr_session")?.value };
+  };
+  return { app, home, tv, login };
+}
+
+describe("API", () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
+    ctx = await setup();
+  });
+
+  it("requires the family PIN", async () => {
+    expect((await ctx.app.inject({ url: "/api/home" })).statusCode).toBe(401);
+    expect((await ctx.login("0000")).status).toBe(401);
+    const { cookie } = await ctx.login("1234");
+    const r = await ctx.app.inject({ url: "/api/home", cookies: { fr_session: cookie! } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().entities.length).toBeGreaterThan(3);
+  });
+
+  it("locks out repeated wrong PINs", async () => {
+    for (let i = 0; i < 5; i++) await ctx.login("0000");
+    expect((await ctx.login("1234")).status).toBe(429);
+  });
+
+  it("toggles devices but refuses unsafe calls", async () => {
+    const { cookie } = await ctx.login("1234");
+    const call = (payload: object) => ctx.app.inject({ method: "POST", url: "/api/home/call", cookies: { fr_session: cookie! }, payload });
+    expect((await call({ entity_id: "light.ceiling", service: "toggle" })).statusCode).toBe(200);
+    expect(ctx.home.getEntities().find((e) => e.entity_id === "light.ceiling")!.state).toBe("on");
+    expect((await call({ entity_id: "light.ceiling", service: "turn_on", data: { brightness_pct: 30 } })).statusCode).toBe(200);
+    expect((await call({ entity_id: "light.ceiling", service: "delete" })).statusCode).toBe(403);
+    expect((await call({ entity_id: "light.not_real", service: "toggle" })).statusCode).toBe(502);
+  });
+
+  it("drives the TV", async () => {
+    const { cookie } = await ctx.login("1234");
+    const post = (url: string, payload: object) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: cookie! }, payload });
+    expect((await post("/api/tv/key", { key: "KEY_VOLUP" })).statusCode).toBe(200);
+    expect((await post("/api/tv/key", { key: "rm -rf" })).statusCode).toBe(400);
+    expect((await post("/api/tv/text", { text: "Bluey" })).statusCode).toBe(200);
+    const play = await post("/api/tv/play", { service: "hulu", mediaType: "tv", tmdbId: 1, title: "Hulu Show 1" });
+    expect(play.json()).toMatchObject({ ok: true, mode: "app", service: "hulu" });
+    expect(ctx.tv.log).toContainEqual({ type: "key", key: "KEY_VOLUP" });
+    expect(ctx.tv.log).toContainEqual({ type: "text", text: "Bluey" });
+    expect(ctx.tv.log).toContainEqual({ type: "launch", appId: "3201601007625", actionType: "DEEP_LINK" });
+    expect(ctx.tv.status().currentService).toBe("hulu");
+  });
+
+  it("browses shows and keeps My List", async () => {
+    const { cookie } = await ctx.login("1234");
+    const get = (url: string) => ctx.app.inject({ url, cookies: { fr_session: cookie! } });
+    const page = (await get("/api/shows/service/hulu?type=tv")).json();
+    expect(page.results.length).toBeGreaterThan(0);
+    expect((await get("/api/shows/service/peacock")).statusCode).toBe(404);
+    const first = page.results[0];
+    const details = (await get(`/api/shows/tv/${first.id}`)).json();
+    expect(details.services).toEqual(["hulu"]);
+    await ctx.app.inject({ method: "POST", url: "/api/favorites", cookies: { fr_session: cookie! }, payload: first });
+    const list = (await get("/api/favorites")).json();
+    expect(list[0]).toMatchObject({ id: first.id, title: first.title, addedBy: "Kid" });
+  });
+
+  it("guards house setup with the admin PIN", async () => {
+    const family = (await ctx.login("1234")).cookie!;
+    const admin = (await ctx.login("9999")).cookie!;
+    const cfg = { markers: [{ entity_id: "light.kitchen", position: [1, 1, 1] }] };
+    expect((await ctx.app.inject({ method: "PUT", url: "/api/house", cookies: { fr_session: family }, payload: cfg })).statusCode).toBe(403);
+    expect((await ctx.app.inject({ method: "PUT", url: "/api/house", cookies: { fr_session: admin }, payload: cfg })).statusCode).toBe(200);
+    const house = (await ctx.app.inject({ url: "/api/house", cookies: { fr_session: family } })).json();
+    expect(house.config.markers).toHaveLength(1);
+    expect(house.model.present).toBe(false);
+
+    const glb = await makeSampleGlb();
+    const boundary = "----fr";
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="house.glb"\r\nContent-Type: model/gltf-binary\r\n\r\n`),
+      glb,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await ctx.app.inject({
+      method: "POST", url: "/api/house/model", cookies: { fr_session: admin },
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` }, payload: body,
+    });
+    expect(up.statusCode).toBe(200);
+    const model = await ctx.app.inject({ url: "/api/house/model.glb", cookies: { fr_session: family } });
+    expect(model.statusCode).toBe(200);
+    expect(model.rawPayload.subarray(0, 4).toString()).toBe("glTF");
+  });
+
+  it("is open when no PIN is configured", async () => {
+    const open = await setup({ familyPin: "", adminPin: "" });
+    const r = await open.app.inject({ url: "/api/session" });
+    expect(r.json()).toMatchObject({ authed: true, pinRequired: false, admin: true });
+  });
+});
