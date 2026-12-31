@@ -108,12 +108,14 @@ export async function buildApp(deps: AppDeps) {
   let routineDone: Promise<void> = Promise.resolve();
   const SEARCH_SETTLE_MS = deps.searchSettleMs ?? 1500;
   const routineSeconds = (steps: Step[]) => Math.ceil(steps.reduce((t, s) => t + s.waitMs, 0) / 1000);
-  const runRoutine = (steps: Step[]) => {
+  const runRoutine = (steps: Step[], name = "app") => {
     routineDone = (async () => {
+      const t0 = Date.now();
       for (const st of steps) {
         await new Promise((r) => setTimeout(r, st.waitMs));
-        await deps.tv.sendKey(st.key).catch(() => {});
+        await deps.tv.sendKey(st.key).catch((e) => console.warn(`[tv] ${name} step ${st.key} failed: ${(e as Error).message}`));
       }
+      console.log(`[tv] ${name}: went to Search (${steps.map((s) => s.key.replace("KEY_", "")).join(" → ")}) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       await new Promise((r) => setTimeout(r, SEARCH_SETTLE_MS)); // let the search screen and keyboard appear
     })();
     return routineSeconds(steps);
@@ -139,7 +141,8 @@ export async function buildApp(deps: AppDeps) {
       // app that was already open, we don't know which screen it's on.
       let routineInfo: { seconds: number } | { skipped: "already_open" } | null = null;
       if (wantRoutine && routine && !opts.fresh) {
-        routineInfo = res.coldStart === false ? { skipped: "already_open" } : { seconds: runRoutine(routine.steps) };
+        if (res.coldStart === false) console.warn(`[tv] ${svc.name} didn't start fresh (the TV wouldn't close it), so its Search steps were skipped`);
+        routineInfo = res.coldStart === false ? { skipped: "already_open" } : { seconds: runRoutine(routine.steps, svc.name) };
       }
       return { plan, method: res.method, coldStart: res.coldStart, routine: routineInfo };
     } catch (err) {
