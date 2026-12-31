@@ -14,9 +14,13 @@ export interface Step {
 export const DEFAULT_ROUTINES: Record<string, Step[]> = {
   hulu: [],
   prime: [],
-  // Disney+ opens on its Home screen (no profile picker): Left to the menu, Up to Search, OK.
+  // Disney+ sometimes opens on its profile screen, sometimes straight on Home. This works from both:
+  //   profile screen: Left (leftmost profile) → OK (pick it) → Home, then Left → Up → OK = Search
+  //   Home:           Left (menu, on "Home") → OK (stays on Home), then Left → Up → OK = Search
   disney: [
     { key: "KEY_LEFT", waitMs: 4000 },
+    { key: "KEY_ENTER", waitMs: 900 },
+    { key: "KEY_LEFT", waitMs: 4000 }, // Home may need a few seconds to load after picking a profile
     { key: "KEY_UP", waitMs: 900 },
     { key: "KEY_ENTER", waitMs: 900 },
   ],
