@@ -433,7 +433,7 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .plan-wrap { position: absolute; inset: 0; }
 .plan-svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .plan-svg:active { cursor: grabbing; }
-.tool-room .plan-svg, .tool-door .plan-svg { cursor: crosshair; }
+.tool-room .plan-svg, .tool-door .plan-svg, .tool-shape .plan-svg { cursor: crosshair; }
 .plan-room { cursor: move; }
 .plan-room-name { fill: #fff; font-weight: 650; pointer-events: none; }
 .plan-room-area { fill: rgba(255, 255, 255, 0.75); pointer-events: none; }
@@ -449,7 +449,7 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .plan-item .front-edge { stroke: rgba(20, 22, 30, 0.55); }
 .plan-item-icon path { fill: none; stroke: rgba(20, 22, 30, 0.75); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .linked-dot { fill: #3ddc97; stroke: #10141d; stroke-width: 0.02; }
-.room-select rect:first-child { fill: none; stroke: #8fb0ff; pointer-events: none; }
+.room-select > polygon { fill: none; stroke: #8fb0ff; pointer-events: none; }
 .room-select .handle { fill: #fff; stroke: #6b9bff; }
 .room-select .corner-0, .room-select .corner-2 { cursor: nwse-resize; }
 .room-select .corner-1, .room-select .corner-3 { cursor: nesw-resize; }
@@ -502,4 +502,47 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
   .designer-top { gap: 6px; padding-left: 10px; padding-right: 10px; }
   .designer-top .segmented button { padding: 6px 10px; }
   .designer-palette, .designer-inspector { max-height: 22vh; }
+}
+
+/* Designer: any-shape rooms, doorways, windows, storeys, patterned floors */
+.designer-palette .tool-row + h3 { margin-top: 14px; }
+.designer-palette .tool-row:has(> :nth-child(4)) { grid-template-columns: repeat(2, 1fr); }
+.plan-ghost { fill: none; stroke: rgba(255, 255, 255, 0.35); pointer-events: none; }
+.room-select .mid-handle { cursor: copy; }
+.room-select .mid-handle circle { fill: rgba(16, 20, 29, 0.85); stroke: #8fb0ff; }
+.room-select .mid-handle path { stroke: #fff; }
+.room-select .handle { cursor: move; }
+.edge-length { fill: #cfe0ff; font-weight: 650; pointer-events: none; paint-order: stroke; stroke: rgba(16, 20, 29, 0.85); stroke-width: 0.04; }
+.room-draft polyline { fill: rgba(107, 155, 255, 0.14); stroke: #8fb0ff; }
+.shape-corner { fill: #fff; stroke: #6b9bff; }
+.shape-start { fill: rgba(61, 220, 151, 0.35); stroke: #3ddc97; cursor: pointer; }
+.shape-cursor { fill: #8fb0ff; pointer-events: none; }
+.plan-door.doorway path { stroke: #eceae4; }
+.plan-door.opening path { stroke: #9fb8ff; }
+.plan-door .window-glass { fill: #a8d8ff; stroke: #eceae4; }
+.plan-door.window path { stroke: #4b78b8; }
+.plan-door.selected .window-glass { stroke: #fff; }
+.level-picker { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.level-picker .segmented { overflow-x: auto; max-width: 42vw; }
+.level-picker .segmented button { white-space: nowrap; }
+.level-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 190px; padding: 6px; border-radius: 12px; background: #232a3d; border: 1px solid var(--glass-edge); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.level-menu button { text-align: left; padding: 9px 10px; border-radius: 8px; font-size: 14px; color: var(--text); }
+.level-menu button:hover { background: rgba(255, 255, 255, 0.08); }
+.level-list { display: flex; flex-direction: column; gap: 6px; }
+.level-row { display: flex; gap: 6px; align-items: center; }
+.level-row input { flex: 1; min-width: 0; }
+.level-row.current input { border-color: rgba(107, 155, 255, 0.7); }
+.swatch-group small { display: block; color: var(--muted); font-size: 11px; margin: 6px 0 4px; }
+.swatch { overflow: hidden; padding: 0; }
+.swatch svg { width: 100%; height: 100%; display: block; }
+.segmented.wrap { flex-wrap: wrap; }
+.level-chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 2px 8px; }
+.level-chips .chip { white-space: nowrap; }
+@media (max-width: 860px) { .designer-top h2 { display: none; } .level-picker .segmented { max-width: 38vw; } }
+.plan-room-name, .plan-room-area, .edge-length { paint-order: stroke; stroke: rgba(16, 20, 29, 0.8); stroke-width: 3px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+
+@media (max-width: 860px) {
+  .designer-top { flex-wrap: wrap; row-gap: 8px; }
+  .designer-top .level-picker { order: 10; flex-basis: 100%; }
+  .designer-top .level-picker .segmented { max-width: none; flex: 1; }
 }

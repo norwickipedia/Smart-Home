@@ -1,63 +1,86 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from "three";
-import type { HousePlan } from "../../api";
-import { CATALOG_BY_TYPE, FLOOR_COLOR, type Part } from "./catalog";
+import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Texture } from "three";
+import type { HousePlan, PlanDoor, PlanItem } from "../../api";
+import { CATALOG_BY_TYPE, FLOOR_BY_ID, type Part } from "./catalog";
+import { floorTexture } from "./floorPatterns";
+import type { P2 } from "./geometry";
 
 export const WALL_THICKNESS = 0.12;
+export const SLAB = 0.2; // floor thickness between storeys
 const DOOR_HEIGHT = 2.05;
-const SAME_LINE = 0.02; // edges closer than this are the same wall
-const DOOR_SNAP = 0.25; // a door within this distance of a wall cuts it
+const SAME_ANGLE = 0.6; // degrees
+const SAME_LINE = 0.03; // meters: edges this close are the same wall
+const DOOR_SNAP = 0.3; // a door within this distance of a wall cuts it
 
-/** One straight wall piece. axis "x": runs left-right at z = line; "z": runs front-back at x = line. */
+/** One straight piece of wall (or of a gap in a wall) from a to b. */
 export interface WallSegment {
-  axis: "x" | "z";
-  line: number;
-  a: number;
-  b: number;
+  a: P2;
+  b: P2;
+  kind?: PlanDoor["kind"];
+  sill?: number;
+  height?: number;
+}
+
+/** Height of the floor of each storey above the lowest one. */
+export function levelElevation(plan: HousePlan, levelId: string): number {
+  const i = Math.max(0, plan.levels.findIndex((l) => l.id === levelId));
+  return i * (plan.wallHeight + SLAB);
 }
 
 /**
- * Walls come from the room outlines: touching rooms share one wall, and doors cut gaps.
+ * Walls come from the room outlines: touching rooms share one wall (even at an angle), and doors cut gaps.
  * Used by both the 3D house and the designer's floor plan, so they always match.
  */
-export function wallSegments(plan: HousePlan): { walls: WallSegment[]; gaps: WallSegment[] } {
-  const edges: WallSegment[] = [];
-  for (const r of plan.rooms) {
-    edges.push({ axis: "x", line: r.z, a: r.x, b: r.x + r.w });
-    edges.push({ axis: "x", line: r.z + r.d, a: r.x, b: r.x + r.w });
-    edges.push({ axis: "z", line: r.x, a: r.z, b: r.z + r.d });
-    edges.push({ axis: "z", line: r.x + r.w, a: r.z, b: r.z + r.d });
+export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSegment[]; gaps: WallSegment[]; corners: P2[] } {
+  type Line = { deg: number; ux: number; uz: number; c: number; spans: [number, number][] };
+  const lines: Line[] = [];
+  const corners: P2[] = [];
+  for (const room of plan.rooms) {
+    if (room.level !== levelId) continue;
+    const pts = room.points;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % pts.length]!;
+      if (!corners.some((c) => Math.hypot(c[0] - a[0], c[1] - a[1]) < 0.01)) corners.push(a);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.01) continue;
+      let deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+      deg = ((deg % 180) + 180) % 180;
+      if (deg > 180 - SAME_ANGLE) deg -= 180;
+      const r = (deg * Math.PI) / 180;
+      const ux = Math.cos(r);
+      const uz = Math.sin(r);
+      const c = -a[0] * uz + a[1] * ux; // distance of the line from the origin
+      const ta = a[0] * ux + a[1] * uz;
+      const tb = b[0] * ux + b[1] * uz;
+      const line = lines.find((l) => Math.abs(l.deg - deg) < SAME_ANGLE && Math.abs(l.c - c) < SAME_LINE);
+      if (line) line.spans.push([Math.min(ta, tb), Math.max(ta, tb)]);
+      else lines.push({ deg, ux, uz, c, spans: [[Math.min(ta, tb), Math.max(ta, tb)]] });
+    }
   }
+
   const walls: WallSegment[] = [];
   const gaps: WallSegment[] = [];
-  for (const axis of ["x", "z"] as const) {
-    // Group edges that lie on the same line, then merge overlapping pieces.
-    const lines: { line: number; spans: [number, number][] }[] = [];
-    for (const e of edges.filter((e) => e.axis === axis)) {
-      const l = lines.find((g) => Math.abs(g.line - e.line) < SAME_LINE);
-      if (l) l.spans.push([e.a, e.b]);
-      else lines.push({ line: e.line, spans: [[e.a, e.b]] });
-    }
-    for (const { line, spans } of lines) {
-      let merged = mergeSpans(spans);
-      const cuts = plan.doors
-        .filter((d) => d.axis === axis && Math.abs((axis === "x" ? d.z : d.x) - line) < DOOR_SNAP)
-        .map((d) => {
-          const c = axis === "x" ? d.x : d.z;
-          return [c - d.w / 2, c + d.w / 2] as [number, number];
-        });
-      for (const cut of cuts) {
-        // Only count the gap where it actually overlaps a wall.
-        for (const [a, b] of merged) {
-          const ga = Math.max(a, cut[0]);
-          const gb = Math.min(b, cut[1]);
-          if (gb > ga) gaps.push({ axis, line, a: ga, b: gb });
-        }
-        merged = subtractSpan(merged, cut);
+  const at = (l: Line, t: number): P2 => [t * l.ux - l.c * l.uz, t * l.uz + l.c * l.ux];
+  for (const l of lines) {
+    let spans = mergeSpans(l.spans);
+    for (const d of plan.doors) {
+      if (d.level !== levelId) continue;
+      let dd = ((d.angle % 180) + 180) % 180;
+      if (dd > 180 - SAME_ANGLE) dd -= 180;
+      if (Math.abs(dd - l.deg) > 2) continue;
+      if (Math.abs(-d.x * l.uz + d.z * l.ux - l.c) > DOOR_SNAP) continue;
+      const t = d.x * l.ux + d.z * l.uz;
+      const cut: [number, number] = [t - d.w / 2, t + d.w / 2];
+      for (const [a, b] of spans) {
+        const ga = Math.max(a, cut[0]);
+        const gb = Math.min(b, cut[1]);
+        if (gb > ga) gaps.push({ a: at(l, ga), b: at(l, gb), kind: d.kind, sill: d.sill, height: d.height });
       }
-      for (const [a, b] of merged) if (b - a > 0.01) walls.push({ axis, line, a, b });
+      spans = subtractSpan(spans, cut);
     }
+    for (const [a, b] of spans) if (b - a > 0.01) walls.push({ a: at(l, a), b: at(l, b) });
   }
-  return { walls, gaps };
+  return { walls, gaps, corners };
 }
 
 function mergeSpans(spans: [number, number][]): [number, number][] {
@@ -83,58 +106,92 @@ function subtractSpan(spans: [number, number][], [ca, cb]: [number, number]): [n
   return out;
 }
 
-/** Build the designed house as a three.js group (meters, floor at y=0). */
+/** Build the designed house as a three.js group (meters, lowest floor at y=0, storeys stacked). */
 export function buildPlanScene(plan: HousePlan): Group {
   const root = new Group();
   root.name = "DesignedHouse";
   const mats = new Map<string, MeshStandardMaterial>();
-  const mat = (color: string, roughness = 0.85) => {
-    const key = `${color}|${roughness}`;
+  const mat = (color: string, roughness = 0.85, map?: Texture | null) => {
+    const key = `${color}|${roughness}|${map?.uuid ?? ""}`;
     let m = mats.get(key);
     if (!m) {
-      m = new MeshStandardMaterial({ color, roughness, metalness: 0 });
+      m = new MeshStandardMaterial({ color: map ? "#ffffff" : color, roughness, metalness: 0, map: map ?? null });
       mats.set(key, m);
     }
     return m;
   };
-  const addBox = (parent: Group, [sx, sy, sz]: number[], [x, y, z]: number[], color: string, roughness?: number) => {
-    const mesh = new Mesh(new BoxGeometry(sx, sy, sz), mat(color, roughness));
-    mesh.position.set(x!, y!, z!);
-    parent.add(mesh);
+  const h = plan.wallHeight;
+  const wallColor = "#ecebe7";
+  const glassMat = new MeshStandardMaterial({ color: "#a8d8ff", roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.35 });
+
+  /** A wall-like box from a to b on the floor plan, between heights y0 and y1. */
+  const slab = (a: P2, b: P2, y0: number, y1: number, color: string) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const mesh = new Mesh(new BoxGeometry(len, y1 - y0, WALL_THICKNESS), mat(color));
+    mesh.position.set((a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2);
+    mesh.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
     return mesh;
   };
 
-  // Floors
-  for (const r of plan.rooms) addBox(root, [r.w, 0.04, r.d], [r.x + r.w / 2, -0.02, r.z + r.d / 2], FLOOR_COLOR[r.floor] ?? FLOOR_COLOR.oak!, 0.9);
-
-  // Walls, stretched by half a wall at each end so corners close up.
-  const { walls, gaps } = wallSegments(plan);
-  const h = plan.wallHeight;
-  const wallColor = "#ecebe7";
-  for (const w of walls) {
-    const len = w.b - w.a + WALL_THICKNESS;
-    const mid = (w.a + w.b) / 2;
-    if (w.axis === "x") addBox(root, [len, h, WALL_THICKNESS], [mid, h / 2, w.line], wallColor);
-    else addBox(root, [WALL_THICKNESS, h, len], [w.line, h / 2, mid], wallColor);
-  }
-  // The bit of wall above each door.
-  for (const g of gaps) {
-    if (h <= DOOR_HEIGHT + 0.02) continue;
-    const len = g.b - g.a;
-    const mid = (g.a + g.b) / 2;
-    const y = (DOOR_HEIGHT + h) / 2;
-    if (g.axis === "x") addBox(root, [len, h - DOOR_HEIGHT, WALL_THICKNESS], [mid, y, g.line], wallColor);
-    else addBox(root, [WALL_THICKNESS, h - DOOR_HEIGHT, len], [g.line, y, mid], wallColor);
-  }
-
-  // Furniture
-  for (const it of plan.items) {
-    const cat = CATALOG_BY_TYPE[it.type];
-    if (!cat) continue;
+  for (const level of plan.levels) {
+    const y = levelElevation(plan, level.id);
     const g = new Group();
-    g.position.set(it.x, 0, it.z);
-    g.rotation.y = (-it.rot * Math.PI) / 180;
-    for (const p of cat.parts(it.w, it.d, h)) addPart(g, p, mat);
+    g.name = level.name;
+    g.position.y = y;
+
+    // Floors: the room outline, extruded down into a slab.
+    for (const r of plan.rooms) {
+      if (r.level !== level.id) continue;
+      const shape = new Shape(r.points.map(([x, z]) => ({ x, y: -z }) as never));
+      const thick = y > 0 ? SLAB : 0.04;
+      const geo = new ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2); // shape (x, -z) → floor (x, z), extrusion upward
+      const finish = FLOOR_BY_ID[r.floor] ?? FLOOR_BY_ID.oak!;
+      const floorMesh = new Mesh(geo, [mat(finish.color, 0.9, floorTexture(finish)), mat(finish.color, 0.9)]);
+      floorMesh.position.y = -thick;
+      g.add(floorMesh);
+    }
+
+    const { walls, gaps, corners } = wallSegments(plan, level.id);
+    for (const w of walls) g.add(slab(w.a, w.b, 0, h, wallColor));
+    // Round posts at the corners close up the joints, whatever the angle.
+    for (const [x, z] of corners) {
+      const post = new Mesh(new CylinderGeometry(WALL_THICKNESS / 2, WALL_THICKNESS / 2, h, 12), mat(wallColor));
+      post.position.set(x, h / 2, z);
+      g.add(post);
+    }
+    for (const gap of gaps) {
+      if (gap.kind === "window") {
+        // Wall below and above the window, with a pane of glass and a sill in between.
+        const sill = Math.min(gap.sill ?? 0.9, h - 0.2);
+        const top = Math.min(sill + (gap.height ?? 1.2), h);
+        if (sill > 0.01) g.add(slab(gap.a, gap.b, 0, sill, wallColor));
+        if (h - top > 0.01) g.add(slab(gap.a, gap.b, top, h, wallColor));
+        const glass = slab(gap.a, gap.b, sill, top, "#9fd4ff");
+        glass.scale.z = 0.25;
+        glass.material = glassMat;
+        g.add(glass);
+        if (sill > 0.05) {
+          const ledge = slab(gap.a, gap.b, sill - 0.03, sill, "#f6f6f4");
+          ledge.scale.z = 1.5;
+          g.add(ledge);
+        }
+      } else if (gap.kind !== "opening" && h > DOOR_HEIGHT + 0.02) {
+        // The bit of wall above doors and doorways (wide openings have none).
+        g.add(slab(gap.a, gap.b, DOOR_HEIGHT, h, wallColor));
+      }
+    }
+
+    for (const it of plan.items) {
+      if (it.level !== level.id) continue;
+      const cat = CATALOG_BY_TYPE[it.type];
+      if (!cat) continue;
+      const ig = new Group();
+      ig.position.set(it.x, 0, it.z);
+      ig.rotation.y = (-it.rot * Math.PI) / 180;
+      for (const p of cat.parts(it.w, it.d, h)) addPart(ig, p, mat);
+      g.add(ig);
+    }
     root.add(g);
   }
   return root;
@@ -147,8 +204,8 @@ function addPart(parent: Group, p: Part, mat: (c: string, r?: number) => MeshSta
   parent.add(mesh);
 }
 
-/** Where a linked item's device marker floats, in plan coordinates. */
-export function itemMarkerPosition(plan: HousePlan, it: HousePlan["items"][number]): [number, number, number] {
+/** Where a linked item's device marker floats, in plan coordinates (storeys stacked). */
+export function itemMarkerPosition(plan: HousePlan, it: PlanItem): [number, number, number] {
   const cat = CATALOG_BY_TYPE[it.type];
-  return [it.x, cat ? cat.markerY(plan.wallHeight) : 1, it.z];
+  return [it.x, levelElevation(plan, it.level) + (cat ? cat.markerY(plan.wallHeight) : 1), it.z];
 }

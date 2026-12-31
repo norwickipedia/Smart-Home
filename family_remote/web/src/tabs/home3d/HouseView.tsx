@@ -11,7 +11,7 @@ import { toast, useStore } from "../../store";
 import { DeviceMarker } from "./DeviceMarker";
 import { Designer } from "./Designer";
 import { DollhouseControls, HouseModel, Lighting, PlanHouseModel, type ModelBounds } from "./HouseScene";
-import { itemMarkerPosition } from "./planScene";
+import { itemMarkerPosition, levelElevation } from "./planScene";
 
 const MAX_POINT_LIGHTS = 6; // keep iPhones cool
 
@@ -51,7 +51,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
   const markers = useMemo(() => {
     if (!config || !bounds) return [];
     // A designed house: lights and devices come from the furniture they're linked to.
-    const base = hasPlan && plan ? plan.items.filter((i) => i.entity_id).map((i) => ({ entity_id: i.entity_id!, position: itemMarkerPosition(plan, i) })) : config.markers;
+    const base = hasPlan && plan ? plan.items.filter((i) => i.entity_id && i.level === viewedLevel(plan, cut)).map((i) => ({ entity_id: i.entity_id!, position: itemMarkerPosition(plan, i) })) : config.markers;
     return base
       .filter((m) => entities[m.entity_id])
       // Devices more than ~a storey above the cut are on an upper floor: hide them.
@@ -172,6 +172,21 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
         {editing && placing && <div className="place-hint">Tap where “{entities[placing]?.name}” is in the house</div>}
       </div>
 
+      {hasPlan && plan && plan.levels.length > 1 && (
+        <div className="level-chips" role="group" aria-label="Show floor">
+          {plan.levels.map((l, i) => {
+            const at = levelElevation(plan, l.id) + Math.min(1.6, plan.wallHeight);
+            const isTop = i === plan.levels.length - 1;
+            const nextAt = isTop ? Infinity : levelElevation(plan, plan.levels[i + 1]!.id);
+            const active = cut >= levelElevation(plan, l.id) && cut < nextAt;
+            return (
+              <button key={l.id} className={`chip ${active ? "active" : ""}`} onClick={() => setCutaway(at)}>
+                {l.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="house-bar">
         <label className="cut-slider">
           <span>Walls</span>
@@ -234,6 +249,13 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
       {designer}
     </div>
   );
+}
+
+/** The storey whose walls the cut slider is currently slicing through. */
+function viewedLevel(plan: NonNullable<HouseInfo["plan"]>, cut: number): string {
+  let id = plan.levels[0]?.id ?? "";
+  for (const l of plan.levels) if (cut >= levelElevation(plan, l.id)) id = l.id;
+  return id;
 }
 
 function NoModel({ admin, needsUnlock, onUnlock, onDesign, onUploaded, unlockSheet }: { admin: boolean; needsUnlock: boolean; onUnlock: () => void; onDesign: () => void; onUploaded: () => void; unlockSheet: React.ReactNode }) {

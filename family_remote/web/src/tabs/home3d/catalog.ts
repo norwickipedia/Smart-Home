@@ -137,6 +137,22 @@ export const CATALOG: CatalogItem[] = [
   { type: "plug", label: "Smart plug / device", group: "Lights & devices", w: 0.25, d: 0.25, icon: "plug", markerY: () => 0.4, parts: () => [box([0.12, 0.12, 0.06], [0, 0.35, 0], C.white)] },
   { type: "thermostat", label: "Thermostat", group: "Lights & devices", w: 0.2, d: 0.12, icon: "thermo", markerY: () => 1.45, parts: () => [box([0.12, 0.12, 0.03], [0, 1.45, 0], C.white)] },
   // Other
+  {
+    type: "stairs",
+    label: "Stairs (going up)",
+    group: "Other",
+    w: 1.0,
+    d: 3.6,
+    icon: "up",
+    markerY: (h) => h,
+    // Steps climb toward the back (the side away from the front edge) up to the next floor.
+    parts: (w, d, h) => {
+      const steps = 15;
+      const rise = (h + 0.2) / steps;
+      const run = d / steps;
+      return Array.from({ length: steps }, (_, i) => box([w, rise * (i + 1), run], [0, (rise * (i + 1)) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood));
+    },
+  },
   { type: "plant", label: "Plant", group: "Other", w: 0.45, d: 0.45, icon: "sun", markerY: () => 1.1, parts: (w) => [cyl(w * 0.35, 0.4, [0, 0.2, 0], C.terracotta, w * 0.28, 18), cyl(w * 0.5, 0.7, [0, 0.75, 0], C.green, w * 0.15, 10)] },
   { type: "car", label: "Car", group: "Other", w: 1.85, d: 4.6, icon: "garage", markerY: () => 1.5, parts: (w, d) => [box([w, 0.75, d], [0, 0.5, 0], "#6d7b8f"), box([w * 0.85, 0.55, d * 0.5], [0, 1.1, -d * 0.05], "#4a5566")] },
   { type: "box", label: "Box / cabinet", group: "Other", w: 1.0, d: 0.6, icon: "cube", markerY: () => 1.0, parts: cabinet(0.9, C.grey) },
@@ -146,16 +162,41 @@ export const CATALOG_BY_TYPE: Record<string, CatalogItem> = Object.fromEntries(C
 
 export const CATALOG_GROUPS = ["Living", "Bedroom", "Dining & office", "Kitchen", "Bathroom", "Lights & devices", "Other"] as const;
 
-/** Floor finishes for rooms: id → colour. Must match the server's FLOORS list. */
-export const FLOORS: { id: string; label: string; color: string }[] = [
-  { id: "oak", label: "Oak", color: "#c49a6c" },
-  { id: "maple", label: "Maple", color: "#e0c393" },
-  { id: "walnut", label: "Walnut", color: "#6f4e37" },
-  { id: "tile", label: "Light tile", color: "#d9d6cf" },
-  { id: "slate", label: "Dark tile", color: "#5d6470" },
-  { id: "carpet", label: "Carpet", color: "#b7ada0" },
-  { id: "carpet_blue", label: "Blue carpet", color: "#7286a8" },
-  { id: "concrete", label: "Concrete", color: "#a7a9ac" },
-  { id: "grass", label: "Grass", color: "#6e9b4f" },
+/** How a floor finish is drawn: on the plan as an SVG pattern, in 3D as a generated texture. */
+export type FloorPattern = "planks" | "herringbone" | "tiles" | "checker" | "marble" | "carpet" | "pavers" | "plain";
+
+export interface FloorFinish {
+  id: string;
+  label: string;
+  group: "Wood" | "Tile & stone" | "Carpet" | "Other";
+  color: string;
+  /** Second colour: plank seams, grout, checker squares, marble veins. */
+  line: string;
+  pattern: FloorPattern;
+  /** Size of one repeat of the pattern, in meters. */
+  size: number;
+}
+
+/** Floor finishes for rooms. The ids must match the server's FLOORS list. */
+export const FLOORS: FloorFinish[] = [
+  { id: "oak", label: "Oak", group: "Wood", color: "#c49a6c", line: "#a87f55", pattern: "planks", size: 1.2 },
+  { id: "maple", label: "Maple", group: "Wood", color: "#e0c393", line: "#c7a979", pattern: "planks", size: 1.2 },
+  { id: "walnut", label: "Walnut", group: "Wood", color: "#6f4e37", line: "#583d2a", pattern: "planks", size: 1.2 },
+  { id: "gray_wood", label: "Gray wood", group: "Wood", color: "#a39d94", line: "#8a847b", pattern: "planks", size: 1.2 },
+  { id: "whitewash", label: "Whitewashed", group: "Wood", color: "#e6e0d6", line: "#cdc5b8", pattern: "planks", size: 1.2 },
+  { id: "herringbone", label: "Herringbone", group: "Wood", color: "#b88a5c", line: "#94693f", pattern: "herringbone", size: 0.6 },
+  { id: "tile", label: "Light tile", group: "Tile & stone", color: "#dedad2", line: "#bdb8ae", pattern: "tiles", size: 0.6 },
+  { id: "slate", label: "Dark tile", group: "Tile & stone", color: "#5d6470", line: "#474d57", pattern: "tiles", size: 0.6 },
+  { id: "checker", label: "Checkered", group: "Tile & stone", color: "#eeeeea", line: "#2f3237", pattern: "checker", size: 0.6 },
+  { id: "terracotta", label: "Terracotta", group: "Tile & stone", color: "#b8673f", line: "#93502f", pattern: "tiles", size: 0.4 },
+  { id: "marble", label: "Marble", group: "Tile & stone", color: "#eceae6", line: "#b9b7b3", pattern: "marble", size: 1.2 },
+  { id: "carpet", label: "Beige carpet", group: "Carpet", color: "#bdb3a5", line: "#aaa092", pattern: "carpet", size: 0.4 },
+  { id: "carpet_blue", label: "Blue carpet", group: "Carpet", color: "#7286a8", line: "#62759a", pattern: "carpet", size: 0.4 },
+  { id: "carpet_gray", label: "Gray carpet", group: "Carpet", color: "#8d9096", line: "#7c7f85", pattern: "carpet", size: 0.4 },
+  { id: "concrete", label: "Concrete", group: "Other", color: "#a7a9ac", line: "#96989b", pattern: "plain", size: 1 },
+  { id: "deck", label: "Deck", group: "Other", color: "#9b7653", line: "#6e5139", pattern: "planks", size: 0.8 },
+  { id: "pavers", label: "Patio pavers", group: "Other", color: "#b9ab98", line: "#8f8372", pattern: "pavers", size: 0.6 },
+  { id: "grass", label: "Grass", group: "Other", color: "#6e9b4f", line: "#5e8a42", pattern: "carpet", size: 0.5 },
 ];
+export const FLOOR_BY_ID: Record<string, FloorFinish> = Object.fromEntries(FLOORS.map((f) => [f.id, f]));
 export const FLOOR_COLOR: Record<string, string> = Object.fromEntries(FLOORS.map((f) => [f.id, f.color]));

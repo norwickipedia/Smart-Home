@@ -64,11 +64,14 @@ It now has its own icon and opens full-screen like a regular app. Updates arrive
 Easiest on a computer: open the app's address (for example `http://192.168.1.182:8099`) in a desktop browser.
 
 1. **Home → 3D → 🔒** → enter the **admin PIN** → **Design your house** (or **Design** once you have one).
-2. **Draw room**, then drag out each room on the grid (each square is 1 foot). Rooms that touch share a wall. Name each room, set its size exactly and pick a floor.
-3. **Add door**, then click a wall to cut a doorway. Drag a door to slide it along the wall.
+2. **Rectangle room**: drag out a room on the grid (each square is 1 foot). **Any shape**: click each corner for L-shaped rooms or angled walls, then click the first corner again. Rooms that touch share a wall. Select a room to drag its corners, drag a **+** to add a corner, or double-click a corner to remove it. Name each room and pick its floor (wood, herringbone, tile, checkered, marble, carpet, deck, patio and more).
+3. Pick **Door**, **Doorway** (no door), **Wide opening** (open-plan, no wall above) or **Window**, then click a wall. Drag it to slide it along the wall. Windows let you set how high off the floor they start and how tall they are.
 4. Click furniture on the left (beds, sofas, tables, chairs, kitchen, bathroom, lamps…) or drag it onto the plan. Drag to move, **R** to turn, **Delete** to remove, **Ctrl+Z** to undo.
 5. Click a lamp, ceiling light or plug and choose its **Home Assistant device**. In the 3D view it glows when on, and tapping it switches it.
-6. Check the **3D** tab, then **Save**.
+6. For a basement or upstairs, press **+** next to the floor buttons at the top. Each floor is drawn on its own (the floor below shows as dashed lines), and **Stairs** are in the Other group.
+7. Check the **3D** tab, then **Save**.
+
+In the 3D view, houses with more than one floor get a button per floor that cuts the walls at that level.
 
 The design is stored on the Pi with the add-on's other settings. When a design exists, the 3D view shows it instead of an uploaded scan.
 

@@ -2,34 +2,70 @@ import { describe, expect, it } from "vitest";
 import { PlanError, validatePlan } from "../src/home/plan.js";
 
 const good = {
-  version: 1,
+  version: 2,
   wallHeight: 2.5,
-  rooms: [{ id: "r1", name: "  Living Room  ", x: 0, z: 0, w: 5, d: 4, floor: "oak" }],
-  doors: [{ id: "d1", x: 2.5, z: 4, w: 0.9, axis: "x" }],
-  items: [{ id: "i1", type: "floor_lamp", x: 1, z: 1, w: 0.4, d: 0.4, rot: -90, entity_id: "light.lamp" }],
+  levels: [
+    { id: "basement", name: "Basement" },
+    { id: "ground", name: "Ground floor" },
+  ],
+  rooms: [
+    // An L-shaped living room
+    { id: "r1", level: "ground", name: "  Living Room  ", floor: "herringbone", points: [[0, 0], [6, 0], [6, 3], [3, 3], [3, 5], [0, 5]] },
+  ],
+  doors: [
+    { id: "d1", level: "ground", x: 1.5, z: 5, w: 0.9, angle: 0, kind: "door" },
+    { id: "d2", level: "ground", x: 6, z: 1.5, w: 2.4, angle: 90, kind: "opening" },
+    { id: "w1", level: "ground", x: 4, z: 0, w: 1.2, angle: 0, kind: "window", sill: 0.8, height: 1.4 },
+    { id: "w2", level: "ground", x: 1.5, z: 0, w: 1, angle: 0, kind: "window" },
+  ],
+  items: [{ id: "i1", level: "ground", type: "floor_lamp", x: 1, z: 1, w: 0.4, d: 0.4, rot: -90, entity_id: "light.lamp" }],
 };
 
 describe("house design checks", () => {
-  it("accepts a normal design and tidies it", () => {
+  it("accepts a design with storeys, any-shape rooms and doorways, and tidies it", () => {
     const p = validatePlan(good);
+    expect(p.levels.map((l) => l.id)).toEqual(["basement", "ground"]);
     expect(p.rooms[0]!.name).toBe("Living Room");
+    expect(p.rooms[0]!.points).toHaveLength(6);
+    expect(p.rooms[0]!.floor).toBe("herringbone");
+    expect(p.doors.map((d) => d.kind)).toEqual(["door", "opening", "window", "window"]);
+    expect(p.doors[2]).toMatchObject({ sill: 0.8, height: 1.4 });
+    expect(p.doors[3]).toMatchObject({ sill: 0.9, height: 1.2 }); // defaults
+    expect(p.doors[0]!.sill).toBeUndefined();
     expect(p.items[0]!.rot).toBe(270);
     expect(p.items[0]!.entity_id).toBe("light.lamp");
   });
 
-  it("falls back to a known floor and no device link", () => {
-    const p = validatePlan({ ...good, rooms: [{ ...good.rooms[0], floor: "lava" }], items: [{ ...good.items[0], entity_id: undefined }] });
+  it("fills in sensible defaults", () => {
+    const p = validatePlan({
+      rooms: [{ id: "r1", level: "attic", floor: "lava", points: [[0, 0], [2, 0], [2, 2]] }],
+      doors: [{ id: "d1", x: 0, z: 0, w: 0.9, kind: "trapdoor" }],
+      items: [{ ...good.items[0], level: undefined, entity_id: undefined }],
+    });
+    expect(p.levels).toEqual([{ id: "ground", name: "Ground floor" }]);
+    expect(p.rooms[0]!.level).toBe("ground"); // unknown level → first level
     expect(p.rooms[0]!.floor).toBe("oak");
+    expect(p.doors[0]).toMatchObject({ kind: "door", angle: 0, level: "ground" });
     expect(p.items[0]!.entity_id).toBeNull();
+  });
+
+  it("still reads rectangle-only designs", () => {
+    const p = validatePlan({ rooms: [{ id: "r1", x: 1, z: 2, w: 4, d: 3 }], doors: [{ id: "d1", x: 1, z: 3, w: 0.9, axis: "z" }] });
+    expect(p.rooms[0]!.points).toEqual([[1, 2], [5, 2], [5, 5], [1, 5]]);
+    expect(p.doors[0]!.angle).toBe(90);
   });
 
   it("rejects bad input", () => {
     expect(() => validatePlan(null)).toThrow(PlanError);
-    expect(() => validatePlan({ ...good, rooms: [{ ...good.rooms[0], w: Infinity }] })).toThrow(PlanError);
-    expect(() => validatePlan({ ...good, rooms: [{ ...good.rooms[0], w: 1e6 }] })).toThrow(PlanError);
+    const room = good.rooms[0]!;
+    expect(() => validatePlan({ ...good, rooms: [{ ...room, points: [[0, 0], [1, 1]] }] })).toThrow(/3 to 64 corners/);
+    expect(() => validatePlan({ ...good, rooms: [{ ...room, points: [[0, 0], [1, 1], [2, 2]] }] })).toThrow(/floor area/);
+    expect(() => validatePlan({ ...good, rooms: [{ ...room, points: [[0, 0], [Infinity, 0], [0, 1]] }] })).toThrow(PlanError);
+    expect(() => validatePlan({ ...good, rooms: [{ ...room, points: Array.from({ length: 65 }, (_, i) => [Math.cos(i), Math.sin(i)]) }] })).toThrow(PlanError);
     expect(() => validatePlan({ ...good, items: [{ ...good.items[0], type: "<script>" }] })).toThrow(PlanError);
     expect(() => validatePlan({ ...good, items: [{ ...good.items[0], entity_id: "light.x; drop" }] })).toThrow(PlanError);
     expect(() => validatePlan({ ...good, doors: [{ ...good.doors[0], id: "r1" }] })).toThrow(/repeated id/);
-    expect(() => validatePlan({ ...good, items: Array.from({ length: 1501 }, (_, i) => ({ ...good.items[0], id: `i${i}` })) })).toThrow(PlanError);
+    expect(() => validatePlan({ ...good, doors: [{ ...good.doors[2], height: 9 }] })).toThrow(/window height/);
+    expect(() => validatePlan({ ...good, levels: Array.from({ length: 9 }, (_, i) => ({ id: `l${i}`, name: "x" })) })).toThrow(PlanError);
   });
 });

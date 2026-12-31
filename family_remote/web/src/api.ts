@@ -61,24 +61,35 @@ export interface HouseConfig {
   cutaway: number | null;
   rotationY: number;
 }
-export interface PlanRoom {
+/** One storey, ordered bottom (basement) to top. */
+export interface PlanLevel {
   id: string;
   name: string;
-  x: number;
-  z: number;
-  w: number;
-  d: number;
+}
+export interface PlanRoom {
+  id: string;
+  level: string;
+  name: string;
+  /** Outline corners in order, [x, z] in meters. */
+  points: [number, number][];
   floor: string;
 }
+/** door: has a door; doorway: no door, wall above; opening: no door, no wall above. angle = wall direction in degrees. */
 export interface PlanDoor {
   id: string;
+  level: string;
   x: number;
   z: number;
   w: number;
-  axis: "x" | "z";
+  angle: number;
+  kind: "door" | "doorway" | "opening" | "window";
+  /** Windows only: bottom of the window above the floor, and its height (meters). */
+  sill?: number;
+  height?: number;
 }
 export interface PlanItem {
   id: string;
+  level: string;
   type: string;
   x: number;
   z: number;
@@ -89,8 +100,9 @@ export interface PlanItem {
 }
 /** A house drawn in the home designer. Meters; x right, z toward the viewer. */
 export interface HousePlan {
-  version: 1;
+  version: 2;
   wallHeight: number;
+  levels: PlanLevel[];
   rooms: PlanRoom[];
   doors: PlanDoor[];
   items: PlanItem[];

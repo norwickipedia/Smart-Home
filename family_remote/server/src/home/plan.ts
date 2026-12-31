@@ -2,28 +2,43 @@
  * A house drawn in the app's home designer (instead of a LiDAR scan).
  * Everything is in meters on the floor plane: x to the right, z toward the viewer, y up.
  */
-export interface PlanRoom {
+
+/** One storey. The list is ordered bottom (basement) to top. */
+export interface PlanLevel {
   id: string;
   name: string;
-  /** Top-left corner on the plan. */
-  x: number;
-  z: number;
-  w: number;
-  d: number;
+}
+
+export interface PlanRoom {
+  id: string;
+  level: string;
+  name: string;
+  /** Outline corners in order, [x, z]. Any shape: rectangles, L-shapes, angled walls. */
+  points: [number, number][];
   floor: string;
 }
 
-/** A gap in a wall. axis "x": the wall runs left-right (constant z); "z": it runs front-back (constant x). */
+/**
+ * An opening in a wall, centered at x/z, running along the wall's direction (angle, degrees from +x toward +z).
+ * door: has a door (drawn with its swing); doorway: no door, wall above; opening: no door and no wall above;
+ * window: glass between sill and sill + height, wall below and above.
+ */
 export interface PlanDoor {
   id: string;
+  level: string;
   x: number;
   z: number;
   w: number;
-  axis: "x" | "z";
+  angle: number;
+  kind: "door" | "doorway" | "opening" | "window";
+  /** Windows only: height of the bottom of the window above the floor, and the window's own height (meters). */
+  sill?: number;
+  height?: number;
 }
 
 export interface PlanItem {
   id: string;
+  level: string;
   type: string;
   /** Center of the item. */
   x: number;
@@ -37,23 +52,30 @@ export interface PlanItem {
 }
 
 export interface HousePlan {
-  version: 1;
+  version: 2;
   wallHeight: number;
+  levels: PlanLevel[];
   rooms: PlanRoom[];
   doors: PlanDoor[];
   items: PlanItem[];
 }
 
-export const EMPTY_PLAN: HousePlan = { version: 1, wallHeight: 2.5, rooms: [], doors: [], items: [] };
+export const EMPTY_PLAN: HousePlan = { version: 2, wallHeight: 2.5, levels: [{ id: "ground", name: "Ground floor" }], rooms: [], doors: [], items: [] };
 
-export const FLOORS = ["oak", "maple", "walnut", "tile", "slate", "carpet", "carpet_blue", "concrete", "grass"] as const;
+export const FLOORS = [
+  "oak", "maple", "walnut", "gray_wood", "whitewash", "herringbone",
+  "tile", "slate", "checker", "terracotta", "marble",
+  "carpet", "carpet_blue", "carpet_gray",
+  "concrete", "deck", "pavers", "grass",
+] as const;
 
 export class PlanError extends Error {}
 
-const LIMITS = { rooms: 150, doors: 300, items: 1500 };
+const LIMITS = { levels: 8, rooms: 200, points: 64, doors: 400, items: 2000 };
 const ID = /^[a-z0-9]{1,24}$/;
 const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/;
 const TYPE = /^[a-z_]{2,24}$/;
+const C = 500; // coordinates stay within ±500 m
 
 function num(v: unknown, what: string, min: number, max: number): number {
   const n = typeof v === "number" ? v : NaN;
@@ -76,27 +98,68 @@ function id(v: unknown, seen: Set<string>): string {
   return v;
 }
 
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+function outline(r: Record<string, unknown>): [number, number][] {
+  // Older rectangle-only designs stored x/z/w/d.
+  const raw = r.points ?? (r.w !== undefined ? rectPoints(r) : undefined);
+  if (!Array.isArray(raw) || raw.length < 3 || raw.length > LIMITS.points) throw new PlanError(`a room needs 3 to ${LIMITS.points} corners`);
+  const pts = raw.map((p) => {
+    if (!Array.isArray(p) || p.length !== 2) throw new PlanError("bad room corner");
+    return [num(p[0], "corner x", -C, C), num(p[1], "corner z", -C, C)] as [number, number];
+  });
+  if (Math.abs(area(pts)) < 0.05) throw new PlanError("a room must have some floor area");
+  return pts;
+}
+
+function rectPoints(r: Record<string, unknown>): [number, number][] {
+  const x = num(r.x, "room x", -C, C);
+  const z = num(r.z, "room z", -C, C);
+  const w = num(r.w, "room width", 0.3, 100);
+  const d = num(r.d, "room depth", 0.3, 100);
+  return [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
+}
+
+/** Shoelace formula. */
+export function area(pts: [number, number][]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, z1] = pts[i]!;
+    const [x2, z2] = pts[(i + 1) % pts.length]!;
+    a += x1 * z2 - x2 * z1;
+  }
+  return a / 2;
+}
+
 /** Validate an untrusted design from the phone or computer before it is stored. */
 export function validatePlan(input: unknown): HousePlan {
   if (!input || typeof input !== "object") throw new PlanError("expected an object");
   const o = input as Record<string, unknown>;
   const seen = new Set<string>();
-  const C = 500; // coordinates stay within ±500 m
+
+  let levels = list(o.levels, "levels", LIMITS.levels).map((l) => ({ id: id(l.id, seen), name: text(l.name, 30) || "Floor" }));
+  if (levels.length === 0) levels = [{ id: id("ground", seen), name: "Ground floor" }];
+  const levelIds = new Set(levels.map((l) => l.id));
+  // Things on a level that no longer exists go to the first level.
+  const level = (v: unknown) => (typeof v === "string" && levelIds.has(v) ? v : levels[0]!.id);
+
   const rooms = list(o.rooms, "rooms", LIMITS.rooms).map((r) => ({
     id: id(r.id, seen),
-    name: typeof r.name === "string" ? r.name.trim().slice(0, 40) : "",
-    x: num(r.x, "room x", -C, C),
-    z: num(r.z, "room z", -C, C),
-    w: num(r.w, "room width", 0.3, 100),
-    d: num(r.d, "room depth", 0.3, 100),
+    level: level(r.level),
+    name: text(r.name, 40),
+    points: outline(r),
     floor: (FLOORS as readonly string[]).includes(String(r.floor)) ? String(r.floor) : "oak",
   }));
   const doors = list(o.doors, "doors", LIMITS.doors).map((d) => ({
     id: id(d.id, seen),
+    level: level(d.level),
     x: num(d.x, "door x", -C, C),
     z: num(d.z, "door z", -C, C),
-    w: num(d.w, "door width", 0.3, 6),
-    axis: d.axis === "z" ? ("z" as const) : ("x" as const),
+    w: num(d.w, "door width", 0.3, 12),
+    // Older designs used axis "x" / "z".
+    angle: d.angle === undefined ? (d.axis === "z" ? 90 : 0) : ((num(d.angle, "door angle", -720, 720) % 360) + 360) % 360,
+    kind: (d.kind === "doorway" || d.kind === "opening" || d.kind === "window" ? d.kind : "door") as PlanDoor["kind"],
+    ...(d.kind === "window" ? { sill: num(d.sill ?? 0.9, "window sill", 0, 4), height: num(d.height ?? 1.2, "window height", 0.2, 4) } : {}),
   }));
   const items = list(o.items, "items", LIMITS.items).map((it) => {
     if (typeof it.type !== "string" || !TYPE.test(it.type)) throw new PlanError("bad item type");
@@ -104,6 +167,7 @@ export function validatePlan(input: unknown): HousePlan {
     if (ent != null && (typeof ent !== "string" || !ENTITY.test(ent))) throw new PlanError("bad entity_id");
     return {
       id: id(it.id, seen),
+      level: level(it.level),
       type: it.type,
       x: num(it.x, "item x", -C, C),
       z: num(it.z, "item z", -C, C),
@@ -113,5 +177,5 @@ export function validatePlan(input: unknown): HousePlan {
       entity_id: (ent as string | null | undefined) ?? null,
     };
   });
-  return { version: 1, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), rooms, doors, items };
+  return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, doors, items };
 }

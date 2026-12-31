@@ -96,7 +96,12 @@ export class House {
 
   /** The house drawn in the home designer (empty until someone designs one). */
   plan(): HousePlan {
-    return { ...EMPTY_PLAN, ...this.planStore.get() };
+    // Older saved designs (rectangle rooms) are upgraded on read.
+    try {
+      return validatePlan(this.planStore.get());
+    } catch {
+      return EMPTY_PLAN;
+    }
   }
 
   setPlan(input: unknown): HousePlan {
