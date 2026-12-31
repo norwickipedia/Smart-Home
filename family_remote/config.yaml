@@ -2,7 +2,7 @@ name: Family Remote
 version: "0.1.0"
 slug: family_remote
 description: Family phone app for your smart home and Samsung TV — 3D house, TV remote, and shows from your streaming services.
-url: https://github.com/OWNER/family-remote
+url: https://github.com/norwickipedia/Smart-Home
 arch:
   - aarch64
   - amd64
