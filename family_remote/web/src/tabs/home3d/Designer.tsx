@@ -661,7 +661,66 @@ function PlanCanvas({
 
   const snapPt = (p: Pt): P2 => [round(p.x, snapRoom), round(p.z, snapRoom)];
   /** Grid snap, but prefer an existing corner or wall end within ~12 pixels. */
-  const snapCorner = (p: Pt, skip?: { id: string; index: number }): P2 => {
+  /**
+   * Where a wall end lands. In order: an existing corner or wall end within ~12 px; otherwise, when the
+   * wall's other end (anchor) is known, the nearest 90° / 45° direction if the wall is within 8° of it
+   * (always, while Shift is held), with the length rounded to the grid step; otherwise the grid.
+   */
+  const snapWallPoint = (p: Pt, anchor: P2 | null, lock: boolean, skip?: { id: string; index: number }): P2 => {
+    const corner = snapCorner(p, skip, true);
+    if (corner) return corner;
+    // Nearby walls (room outlines and other wall pieces) that an end can land on.
+    const cur = planRef.current;
+    const near = 12 / v.s;
+    const lines: [P2, P2][] = [];
+    for (const r of cur.rooms) if (r.level === level) lines.push(...edgesOf(r.points));
+    for (const w of cur.walls) if (w.level === level && w.id !== skip?.id) lines.push([w.a, w.b]);
+    if (anchor) {
+      const dx = p.x - anchor[0];
+      const dz = p.z - anchor[1];
+      const len = Math.hypot(dx, dz);
+      if (len > 0.05) {
+        const ang = Math.atan2(dz, dx);
+        const step = Math.PI / 4;
+        const snapped = Math.round(ang / step) * step;
+        if (lock || Math.abs(ang - snapped) < (8 * Math.PI) / 180) {
+          const ux = Math.cos(snapped);
+          const uz = Math.sin(snapped);
+          // Running into a wall: stop exactly on it.
+          for (const [a, b] of lines) {
+            const ex = b[0] - a[0];
+            const ez = b[1] - a[1];
+            const den = ux * ez - uz * ex;
+            if (Math.abs(den) < 1e-6) continue; // parallel
+            const t = ((a[0] - anchor[0]) * ez - (a[1] - anchor[1]) * ex) / den;
+            const sEdge = ((a[0] - anchor[0]) * uz - (a[1] - anchor[1]) * ux) / den;
+            if (t <= 0.05 || sEdge < 0 || sEdge > 1) continue;
+            const hit: P2 = [anchor[0] + ux * t, anchor[1] + uz * t];
+            // Compare along the wall being drawn (the mouse may be a little off to the side).
+            if (Math.abs(t - (dx * ux + dz * uz)) < near) return hit;
+          }
+          const l = Math.max(snapRoom, round(dx * ux + dz * uz, snapRoom));
+          return [anchor[0] + ux * l, anchor[1] + uz * l];
+        }
+      }
+    }
+    // Dropped on a wall: land on it, at a grid step along it when it runs straight.
+    let best: { q: P2; d: number } | null = null;
+    for (const [a, b] of lines) {
+      const pr = projectOnSegment([p.x, p.z], a, b);
+      if (pr.dist < near && (!best || pr.dist < best.d)) {
+        let q = pr.point;
+        if (Math.abs(a[1] - b[1]) < 1e-3) q = [clamp(round(p.x, snapRoom), Math.min(a[0], b[0]), Math.max(a[0], b[0])), a[1]];
+        else if (Math.abs(a[0] - b[0]) < 1e-3) q = [a[0], clamp(round(p.z, snapRoom), Math.min(a[1], b[1]), Math.max(a[1], b[1]))];
+        best = { q, d: pr.dist };
+      }
+    }
+    if (best) return best.q;
+    return snapPt(p);
+  };
+  function snapCorner(p: Pt, skip?: { id: string; index: number }): P2;
+  function snapCorner(p: Pt, skip: { id: string; index: number } | undefined, onlyCorner: true): P2 | null;
+  function snapCorner(p: Pt, skip?: { id: string; index: number }, onlyCorner?: boolean): P2 | null {
     const cur = planRef.current;
     let best: P2 | null = null;
     let bestD = 12 / v.s;
@@ -675,8 +734,8 @@ function PlanCanvas({
       if (!(skip && skip.id === w.id && skip.index === 0)) consider(w.a);
       if (!(skip && skip.id === w.id && skip.index === 1)) consider(w.b);
     }
-    return best ?? snapPt(p);
-  };
+    return best ?? (onlyCorner ? null : snapPt(p));
+  }
 
   const onDown = (e: React.PointerEvent) => {
     svg.current!.setPointerCapture(e.pointerId);
@@ -716,7 +775,7 @@ function PlanCanvas({
       return;
     }
     if (tool === "wall") {
-      const s = rp(snapCorner(p));
+      const s = rp(snapWallPoint(p, chain, e.shiftKey));
       if (chain) {
         if (Math.hypot(chain[0] - s[0], chain[1] - s[1]) < 0.05) {
           setChain(null); // clicked the same spot again: stop
@@ -783,7 +842,7 @@ function PlanCanvas({
   const onMove = (e: React.PointerEvent) => {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (tool === "shape") setHover(snapPt(toWorld(e.clientX, e.clientY)));
-    if (tool === "wall") setHover(snapCorner(toWorld(e.clientX, e.clientY)));
+    if (tool === "wall") setHover(snapWallPoint(toWorld(e.clientX, e.clientY), chain, e.shiftKey));
     const d = drag.current;
     if (!d) return;
     if (d.kind === "pinch") {
@@ -816,7 +875,9 @@ function PlanCanvas({
     }
     if (d.kind === "wend") {
       const cur = planRef.current;
-      const s = rp(snapCorner(p, { id: d.id, index: d.index }));
+      const other = cur.walls.find((w) => w.id === d.id);
+      const anchor = other ? (d.index === 0 ? other.b : other.a) : null;
+      const s = rp(snapWallPoint(p, anchor, e.shiftKey, { id: d.id, index: d.index }));
       d.moved = true;
       onLive({ ...cur, walls: cur.walls.map((w) => (w.id === d.id ? { ...w, [d.index === 0 ? "a" : "b"]: s } : w)) });
       return;
@@ -1171,7 +1232,7 @@ function PlanCanvas({
           ? "Drag to draw a rectangle room"
           : tool === "wall"
             ? chain
-              ? "Click where this wall ends (it keeps going from there) · click the same spot, double-click or Esc to stop"
+              ? "Click where this wall ends: it snaps straight (90°) or diagonal (45°) when close; hold Shift to lock · same spot, double-click or Esc to stop"
               : "Click where the wall starts. Walls snap to corners and the ends of other walls"
           : tool === "shape"
             ? shape && shape.length >= 3
