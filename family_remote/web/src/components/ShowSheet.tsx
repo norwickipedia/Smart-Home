@@ -115,10 +115,21 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
   );
 }
 
-export function Poster({ t, onClick }: { t: Title | Favorite; onClick: () => void }) {
+export function Poster({ t, onClick, badges }: { t: Title | Favorite; onClick: () => void; badges?: boolean }) {
+  const services = useStore((s) => s.services);
+  const on = badges && "services" in t ? services.filter((s) => t.services?.includes(s.id)) : [];
   return (
     <button className="poster" onClick={onClick} aria-label={t.title}>
       {t.poster ? <img src={t.poster} alt="" loading="lazy" /> : <span className="poster-fallback">{t.title}</span>}
+      {on.length > 0 && (
+        <span className="poster-badges">
+          {on.map((s) => (
+            <span key={s.id} className="poster-badge" style={{ background: s.color }}>
+              {s.name}
+            </span>
+          ))}
+        </span>
+      )}
     </button>
   );
 }

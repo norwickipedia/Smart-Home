@@ -5,6 +5,7 @@ One home-screen app for the whole family:
 - **Home**: tap lights, plugs, fans, scenes, the thermostat, locks and the garage. Switch between a room **list** and a **3D dollhouse** of your house.
 - **Remote**: a Samsung TV remote with D-pad or swipe pad, volume, app buttons, and typing into the TV.
 - **Shows**: browse what's on *your* streaming services, tap **Play on TV**, and the TV opens it.
+- **Sports**: today's games (and the next week) across the NFL, college football, NBA, college basketball, MLB, NHL, MLS and the Premier League, showing which of your services carries each game.
 - **My List**: a shared family watchlist.
 
 ---
@@ -30,6 +31,8 @@ One home-screen app for the whole family:
 | `watchmode_api_key` | Optional, free at [api.watchmode.com](https://api.watchmode.com/). Lets Netflix titles open directly on the show. |
 | `region` | Your country code for streaming availability, e.g. `US`. |
 | `services` | The streaming services you pay for. |
+| `hulu_live_tv` | Turn on if you have **Hulu + Live TV**. Games on ESPN, ABC, FOX, CBS, NBC, TNT and similar channels then show a **Hulu** button. |
+| `sports_leagues` | Which leagues the Sports tab shows. Also available: `wcbb` (women's college basketball), `wnba`. |
 | `entity_allowlist` | Which HA devices the family sees. Empty = all lights/switches/fans/scenes/scripts/climate/locks/covers. Supports wildcards: `light.*`, `switch.coffee_maker`, `*kitchen*`. |
 
 Restart the add-on after changing options.
@@ -71,12 +74,26 @@ Want to try it first? Tap **Try a demo house**.
 
 ## 6. "Play on TV": what to expect
 
+In search, **Only my services** (on by default) hides titles that aren't on a service you pay for. Each result shows which of your services has it.
+
+
 Tapping **Play on Hulu** (etc.) turns the TV on if needed and opens that app.
 
 - **Netflix** (with a Watchmode key): opens directly on the show.
 - **Other apps** (Hulu, Disney+, Prime, Max…): Samsung's apps don't accept links to a specific show from outside, so the app opens and your phone shows **Type "<title>" on TV**. Go to the app's search box on the TV and tap that button; the title is typed for you.
 
-## 7. Using it away from home (later)
+## 7. Sports
+
+The Sports tab lists games from ESPN's public schedule (no account needed), with live scores that refresh every minute.
+
+- **My services** (on by default) hides games you can't watch. Turn it off to see everything.
+- Tap a service button on a game and the TV opens that app. Then:
+  - **Prime Video**: live games are usually right on its home screen.
+  - **Hulu + Live TV**: go to the Live/Guide section and pick the channel, or tap **Type "ESPN" on TV** in its search.
+  - **Disney+ (ESPN+ games)**: tap **Type "<teams>" on TV** in the app's search.
+- Only national broadcasts are shown. Local channels and regional sports networks depend on where you live.
+
+## 8. Using it away from home (later)
 
 Install Tailscale (the **Tailscale** add-on on HA and the Tailscale app on each phone). Then open `http://<pi-tailscale-name>:8099` instead.
 For HTTPS (which also enables the app's offline shell), enable *HTTPS certificates* in Tailscale and use `tailscale serve` (or the Tailscale add-on's proxy setting) to serve port 8099 inside your tailnet. Don't use *Funnel*: that would put the app on the public internet.
@@ -92,4 +109,5 @@ No app changes are needed: phones only ever talk to the Pi.
 | TV won't turn on from the app | Check `tv_mac` and *Power On with Mobile*. Some TVs only wake over Ethernet, not Wi-Fi. |
 | A service says "not installed on the TV" | Install that app on the TV, then restart the add-on. |
 | Shows are all "Sample" titles | Add `tmdb_api_key`. |
+| Sports says it couldn't load the schedule | ESPN's feed is briefly down or changed. Try again later; the rest of the app is unaffected. |
 | 3D house is slow | Re-export the scan with fewer details, or scan one floor at a time. |

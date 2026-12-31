@@ -14,6 +14,7 @@ import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
 import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
 import { SERVICES, getService, resolveAppId, type InstalledApp } from "./tv/apps.js";
 import { planLaunch } from "./tv/deeplink.js";
+import type { Sports } from "./sports/espn.js";
 import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
 
 export interface AppDeps {
@@ -27,10 +28,11 @@ export interface AppDeps {
   catalog: Catalog;
   catalogIsSample: boolean;
   watchmode: Watchmode | null;
+  sports: Sports;
 }
 
 export async function buildApp(deps: AppDeps) {
-  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, disableRequestLogging: true, trustProxy: true, bodyLimit: 1024 * 1024 });
+  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" }, trustProxy: true, bodyLimit: 1024 * 1024 });
   const auth = new Auth(deps.dataDir, deps.familyPin, deps.adminPin);
   const favorites = new Favorites(deps.dataDir);
   const house = new House(deps.dataDir);
@@ -92,7 +94,15 @@ export async function buildApp(deps: AppDeps) {
       services: enabled.map((s) => ({ id: s.id, name: s.name, color: s.color })),
       catalogIsSample: deps.catalogIsSample,
       deepLinks: Boolean(deps.watchmode?.enabled),
+      leagues: deps.sports.leagues().map((l) => ({ id: l.id, name: l.name })),
     }));
+
+    // ----- Sports -----
+    api.get<{ Querystring: { date?: string; today?: string } }>("/api/sports", async (req, reply) => {
+      const date = String(req.query.date ?? "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return reply.code(400).send({ error: "date must be YYYY-MM-DD" });
+      return { date, ...(await deps.sports.day(date, req.query.today === "1")) };
+    });
 
     // ----- Home Assistant -----
     api.get("/api/home", async () => ({ connected: deps.home.connected, areas: deps.home.getAreas(), entities: deps.home.getEntities() }));
@@ -265,10 +275,15 @@ export async function buildApp(deps: AppDeps) {
       const type: MediaType = req.query.type === "movie" ? "movie" : "tv";
       return deps.catalog.byService(req.params.service, type, clamp(Number(req.query.page ?? 1), 1, 50));
     });
-    api.get<{ Querystring: { q?: string; page?: string } }>("/api/shows/search", async (req, reply) => {
+    api.get<{ Querystring: { q?: string; page?: string; mine?: string } }>("/api/shows/search", async (req, reply) => {
       const q = String(req.query.q ?? "").trim();
       if (!q) return reply.code(400).send({ error: "q required" });
-      return deps.catalog.search(q.slice(0, 100), clamp(Number(req.query.page ?? 1), 1, 20));
+      const page = await deps.catalog.search(q.slice(0, 100), clamp(Number(req.query.page ?? 1), 1, 20));
+      // Look up where each result streams, so the app can show service badges or hide the rest.
+      const results = await Promise.all(
+        page.results.map(async (t) => ({ ...t, services: await deps.catalog.servicesFor(t.mediaType, t.id).catch(() => [] as string[]) })),
+      );
+      return { ...page, results: req.query.mine === "1" ? results.filter((t) => t.services.length > 0) : results };
     });
     api.get<{ Params: { type: string; id: string } }>("/api/shows/:type/:id", async (req, reply) => {
       const type = req.params.type;

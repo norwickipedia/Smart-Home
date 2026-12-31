@@ -7,6 +7,7 @@ import { MockHome } from "./home/mock.js";
 import { SERVICES, resolveAppId } from "./tv/apps.js";
 import { MockTv } from "./tv/mock.js";
 import { SamsungTv } from "./tv/samsung.js";
+import { Sports } from "./sports/espn.js";
 
 const cfg = loadConfig();
 
@@ -48,10 +49,11 @@ const app = await buildApp({
   catalog,
   catalogIsSample: !cfg.tmdbApiKey,
   watchmode,
+  sports: new Sports(cfg.services, cfg.huluLiveTv, cfg.sportsLeagues),
 });
 
 await app.listen({ host: "0.0.0.0", port: cfg.port });
-app.log.info(
+console.log(
   `Family Remote on :${cfg.port} — HA: ${cfg.mockHa ? "MOCK" : "connected via " + cfg.haUrl}, TV: ${cfg.mockTv ? "MOCK" : cfg.tvHost}, catalog: ${cfg.tmdbApiKey ? "TMDB" : "sample"}`,
 );
 

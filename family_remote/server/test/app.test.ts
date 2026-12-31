@@ -7,6 +7,7 @@ import { SampleCatalog } from "../src/catalog/tmdb.js";
 import { MockHome } from "../src/home/mock.js";
 import { MockTv } from "../src/tv/mock.js";
 import { makeSampleGlb } from "../src/demo/sampleGlb.js";
+import { Sports } from "../src/sports/espn.js";
 
 async function setup(pins = { familyPin: "1234", adminPin: "9999" }) {
   const home = new MockHome();
@@ -21,6 +22,7 @@ async function setup(pins = { familyPin: "1234", adminPin: "9999" }) {
     catalog: new SampleCatalog(["hulu", "netflix", "disney"]),
     catalogIsSample: true,
     watchmode: null,
+    sports: new Sports(["hulu", "netflix", "disney"], true, ["nfl"], (async () => new Response(JSON.stringify({ events: [] }))) as any),
   });
   const login = async (pin: string) => {
     const r = await app.inject({ method: "POST", url: "/api/login", payload: { pin, name: "Kid" } });
@@ -83,6 +85,14 @@ describe("API", () => {
     const details = (await get(`/api/shows/tv/${first.id}`)).json();
     expect(details.services).toEqual(["hulu"]);
     await ctx.app.inject({ method: "POST", url: "/api/favorites", cookies: { fr_session: cookie! }, payload: first });
+    const all = (await get("/api/shows/search?q=show")).json().results;
+    const onlyMine = (await get("/api/shows/search?q=show&mine=1")).json().results;
+    expect(all.length).toBeGreaterThan(0);
+    expect(onlyMine.every((t: any) => t.services.length > 0)).toBe(true);
+    expect(all.find((t: any) => t.title.startsWith("Hulu")).services).toEqual(["hulu"]);
+    const sports = (await get("/api/sports?date=2026-12-31&today=1")).json();
+    expect(sports).toMatchObject({ date: "2026-12-31", games: [], errors: [] });
+    expect((await get("/api/sports?date=tomorrow")).statusCode).toBe(400);
     const list = (await get("/api/favorites")).json();
     expect(list[0]).toMatchObject({ id: first.id, title: first.title, addedBy: "Kid" });
   });

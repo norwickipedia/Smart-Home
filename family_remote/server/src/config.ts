@@ -14,6 +14,8 @@ export interface Config {
   region: string;
   services: string[];
   entityAllowlist: string[];
+  huluLiveTv: boolean;
+  sportsLeagues: string[];
   webDist: string;
   mockHa: boolean;
   mockTv: boolean;
@@ -64,6 +66,8 @@ export function loadConfig(): Config {
     region: str("REGION", "region", "US").toUpperCase(),
     services: list("SERVICES", "services", ["netflix", "hulu", "disney", "prime"]),
     entityAllowlist: list("ENTITY_ALLOWLIST", "entity_allowlist", []),
+    huluLiveTv: process.env.HULU_LIVE_TV !== undefined ? process.env.HULU_LIVE_TV === "1" : opts.hulu_live_tv === true,
+    sportsLeagues: list("SPORTS_LEAGUES", "sports_leagues", ["nfl", "cfb", "nba", "cbb", "mlb", "nhl", "mls", "epl"]),
     webDist: process.env.WEB_DIST ?? join(process.cwd(), "..", "web", "dist"),
     mockHa: process.env.MOCK_HA === "1" || (!haUrl && !haToken),
     mockTv: process.env.MOCK_TV === "1" || !str("TV_HOST", "tv_host"),

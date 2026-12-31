@@ -88,16 +88,65 @@ await shot("09-show-sheet-played");
 await page.getByRole("button", { name: /Type .* on TV/ }).click();
 await page.getByRole("button", { name: "Add to My List" }).click();
 await page.getByRole("button", { name: "In My List" }).waitFor();
-await page.mouse.click(200, 60);
 step("play on TV + type title fallback + add to My List");
 
-await page.getByRole("button", { name: "My List" }).click();
+// Swipe the sheet down to close it (synthetic touch drag).
+await page.evaluate(async () => {
+  const el = document.querySelector(".sheet");
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const fire = (type, y) => {
+    const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+    el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [t], changedTouches: [t] }));
+  };
+  fire("touchstart", r.top + 40);
+  for (let i = 1; i <= 10; i++) { fire("touchmove", r.top + 40 + i * 25); await new Promise((res) => setTimeout(res, 16)); }
+  fire("touchend", r.top + 290);
+});
+await page.locator(".sheet").waitFor({ state: "detached" });
+step("swiping down closes the show sheet");
+
+// Search with the "Only my services" toggle.
+await page.getByPlaceholder("Search all your services").fill("Show 1");
+await page.getByRole("button", { name: /Only my services/ }).waitFor();
+await page.locator(".poster-grid .poster").first().waitFor();
+const mineCount = await page.locator(".poster-grid .poster").count();
+await shot("09b-search-mine");
+await page.getByRole("button", { name: /Only my services/ }).click();
+await page.waitForTimeout(800);
+const allCount = await page.locator(".poster-grid .poster").count();
+if (allCount < mineCount) throw new Error("turning the filter off should never show fewer results");
+step(`search toggle: ${mineCount} with "Only my services", ${allCount} without`);
+await page.getByRole("button", { name: /Only my services/ }).click();
+await page.getByRole("button", { name: "Clear search" }).click();
+
+// Sports
+await page.getByRole("button", { name: "Sports", exact: true }).click();
+await page.locator(".game, .empty, .banner").first().waitFor({ timeout: 30000 });
+await shot("11-sports");
+const games = await page.locator(".game").count();
+const watchButtons = await page.locator(".watch-row .btn").count();
+step(`sports: ${games} games on my services today, ${watchButtons} watch buttons`);
+if (watchButtons > 0) {
+  await page.locator(".watch-row .btn").first().click();
+  await page.getByRole("button", { name: /Type .* on TV/ }).waitFor();
+  await shot("12-sports-watch");
+  await page.getByRole("button", { name: "Close" }).click();
+  step("watch button opens the app and offers type-on-TV");
+}
+await page.getByRole("button", { name: /My services/ }).click();
+await page.waitForTimeout(300);
+step(`sports: ${await page.locator(".game").count()} games total with the filter off`);
+await page.getByRole("button", { name: /My services/ }).click();
+
+await page.getByRole("button", { name: "My List", exact: true }).click();
 await page.locator(".poster").first().waitFor();
 await shot("10-my-list");
 step("My List shows saved title");
 
 await browser.close();
-const relevant = errors.filter((e) => !/favicon|WebGL|GPU stall|swiftshader/i.test(e));
+// ERR_TUNNEL: images on hosts a sandboxed test machine can't reach (team logos, posters).
+const relevant = errors.filter((e) => !/favicon|WebGL|GPU stall|swiftshader|ERR_TUNNEL_CONNECTION_FAILED/i.test(e));
 if (relevant.length) {
   console.error("Browser errors:\n" + relevant.join("\n"));
   process.exit(1);

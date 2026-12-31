@@ -8,12 +8,14 @@ import { HomeTab } from "./tabs/HomeTab";
 import { RemoteTab } from "./tabs/RemoteTab";
 import { ShowsTab } from "./tabs/ShowsTab";
 import { MyListTab } from "./tabs/MyListTab";
+import { SportsTab } from "./tabs/SportsTab";
 
-type Tab = "home" | "remote" | "shows" | "list";
+type Tab = "home" | "remote" | "shows" | "sports" | "list";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "home", label: "Home", icon: "home" },
   { id: "remote", label: "Remote", icon: "remote" },
   { id: "shows", label: "Shows", icon: "film" },
+  { id: "sports", label: "Sports", icon: "trophy" },
   { id: "list", label: "My List", icon: "heart" },
 ];
 
@@ -62,6 +64,7 @@ export default function App() {
         {tab === "home" && <HomeTab session={session} onSessionChange={refreshSession} />}
         {tab === "remote" && <RemoteTab />}
         {tab === "shows" && <ShowsTab />}
+        {tab === "sports" && <SportsTab />}
         {tab === "list" && <MyListTab />}
       </main>
       <nav className="tabbar">

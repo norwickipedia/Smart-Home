@@ -11,6 +11,8 @@ export function ShowsTab() {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Title | null>(null);
   const [debounced, setDebounced] = useState("");
+  const [mineOnly, setMineOnly] = useState(() => localStorage.getItem("fr:searchMine") !== "0");
+  useEffect(() => localStorage.setItem("fr:searchMine", mineOnly ? "1" : "0"), [mineOnly]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 350);
@@ -39,10 +41,17 @@ export function ShowsTab() {
           </button>
         )}
       </div>
+      {query && (
+        <div className="search-filter">
+          <button className={`chip ${mineOnly ? "active" : ""}`} onClick={() => setMineOnly(!mineOnly)} aria-pressed={mineOnly}>
+            {mineOnly && <Icon name="check" size={16} />} Only my services
+          </button>
+        </div>
+      )}
       {sample && <p className="banner info">Showing sample titles. Add a free TMDB API key in the add-on settings for real shows.</p>}
 
       {debounced ? (
-        <SearchResults query={debounced} onOpen={setOpen} />
+        <SearchResults query={debounced} mineOnly={mineOnly} onOpen={setOpen} />
       ) : (
         services
           .filter((s) => s.id !== "youtube")
@@ -108,27 +117,27 @@ function ServiceRow({ service, type, onOpen }: { service: { id: string; name: st
   );
 }
 
-function SearchResults({ query, onOpen }: { query: string; onOpen: (t: Title) => void }) {
+function SearchResults({ query, mineOnly, onOpen }: { query: string; mineOnly: boolean; onOpen: (t: Title) => void }) {
   const [results, setResults] = useState<Title[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     setResults(null);
     api
-      .get<Page>(`/api/shows/search?q=${encodeURIComponent(query)}`)
+      .get<Page>(`/api/shows/search?q=${encodeURIComponent(query)}${mineOnly ? "&mine=1" : ""}`)
       .then((p) => !cancelled && setResults(p.results))
       .catch((e) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, mineOnly]);
   if (error) return <p className="error">{error}</p>;
   if (!results) return <p className="muted">Searching…</p>;
-  if (results.length === 0) return <p className="empty">Nothing found for “{query}”.</p>;
+  if (results.length === 0) return <p className="empty">{mineOnly ? `Nothing on your services for “${query}”.` : `Nothing found for “${query}”.`}</p>;
   return (
     <div className="poster-grid">
       {results.map((t) => (
-        <Poster key={`${t.mediaType}-${t.id}`} t={t} onClick={() => onOpen(t)} />
+        <Poster key={`${t.mediaType}-${t.id}`} t={t} onClick={() => onOpen(t)} badges />
       ))}
     </div>
   );

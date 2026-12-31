@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type Area, type Entity, type Service, type TvStatus } from "./api";
+import { api, type Area, type Entity, type League, type Service, type TvStatus } from "./api";
 
 /** One small app-wide store, kept live by the server's WebSocket. */
 interface State {
@@ -8,6 +8,7 @@ interface State {
   haConnected: boolean;
   tv: TvStatus | null;
   services: Service[];
+  leagues: League[];
   catalogIsSample: boolean;
   deepLinks: boolean;
   live: boolean;
@@ -22,6 +23,7 @@ let state: State = {
   haConnected: false,
   tv: null,
   services: [],
+  leagues: [],
   catalogIsSample: false,
   deepLinks: false,
   live: false,
@@ -64,13 +66,14 @@ export function patchEntity(id: string, patch: Partial<Entity>) {
 export async function loadAll() {
   const [home, cfg] = await Promise.all([
     api.get<{ connected: boolean; areas: Area[]; entities: Entity[] }>("/api/home"),
-    api.get<{ services: Service[]; catalogIsSample: boolean; deepLinks: boolean }>("/api/config"),
+    api.get<{ services: Service[]; catalogIsSample: boolean; deepLinks: boolean; leagues: League[] }>("/api/config"),
   ]);
   set({
     entities: Object.fromEntries(home.entities.map((e) => [e.entity_id, e])),
     areas: home.areas,
     haConnected: home.connected,
     services: cfg.services,
+    leagues: cfg.leagues ?? [],
     catalogIsSample: cfg.catalogIsSample,
     deepLinks: cfg.deepLinks,
   });

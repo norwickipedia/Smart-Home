@@ -105,12 +105,12 @@ h2 { margin: 0; }
 
 /* ---------- toast & sheets ---------- */
 .toast {
-  position: fixed; z-index: 100; left: 50%; bottom: calc(var(--tabbar) + var(--safe-bottom) + 14px); transform: translateX(-50%);
+  position: fixed; z-index: 100; left: 50%; top: calc(var(--safe-top) + 10px); transform: translateX(-50%);
   background: #2b3140; padding: 11px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; max-width: 90vw;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); animation: pop 0.2s ease-out;
 }
 .toast.error { background: #5a2020; }
-@keyframes pop { from { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, -10px); } }
 .sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.5); display: flex; align-items: flex-end; animation: fade 0.15s; }
 @keyframes fade { from { opacity: 0; } }
 .sheet {
@@ -119,6 +119,8 @@ h2 { margin: 0; }
 }
 @keyframes slide { from { transform: translateY(40%); opacity: 0.4; } }
 .sheet-grabber { width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
+.sheet { position: relative; overscroll-behavior: contain; }
+.sheet-close { position: absolute; top: 12px; right: 12px; z-index: 3; width: 32px; height: 32px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); color: var(--text); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .sheet-title { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
 .sheet-head { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
 .controls { display: flex; flex-direction: column; gap: 18px; margin-top: 8px; }
@@ -228,3 +230,31 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .type-hint { background: var(--panel-2); border-radius: 16px; padding: 14px; margin-top: 14px; }
 .type-hint p { margin: 0 0 4px; }
 .skeleton-btn { height: 50px; border-radius: 14px; background: var(--panel-2); margin-top: 14px; animation: shimmer 1.2s infinite alternate; }
+
+/* ---------- search filter & badges ---------- */
+.search-filter { margin-top: 10px; }
+.poster { position: relative; }
+.poster-badges { position: absolute; left: 4px; right: 4px; bottom: 4px; display: flex; flex-wrap: wrap; gap: 3px; }
+.poster-badge { font-size: 9px; font-weight: 800; padding: 2px 5px; border-radius: 5px; color: white; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4); }
+
+/* ---------- Sports ---------- */
+.day-chips { margin-top: 0; }
+.games { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.game { background: var(--panel); border-radius: var(--radius); padding: 12px 14px; }
+.game.post { opacity: 0.8; }
+.game-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.league-tag { font-size: 11px; font-weight: 750; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.game-time { font-size: 13px; font-weight: 650; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.game-time.live { color: #ff6b6b; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff4d4d; animation: shimmer 0.9s infinite alternate; }
+.game-team { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.game-team img, .logo-fallback { width: 28px; height: 28px; object-fit: contain; flex: none; }
+.logo-fallback { display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; background: var(--panel-2); border-radius: 50%; }
+.team-name { flex: 1; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-name small { color: var(--muted); font-weight: 500; }
+.team-score { font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.watch-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.watch-row .btn { padding: 8px 12px; }
+.via { font-weight: 500; opacity: 0.85; }
+.broadcasts { margin: 8px 0 0; }
+.center { text-align: center; }

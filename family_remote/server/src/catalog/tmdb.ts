@@ -12,6 +12,8 @@ export interface Title {
   backdrop: string | null;
   overview: string;
   rating: number | null;
+  /** Family services that stream it (only filled in where it was looked up). */
+  services?: string[];
 }
 
 export interface TitleDetails extends Title {
@@ -31,6 +33,8 @@ export interface Catalog {
   byService(serviceId: string, type: MediaType, page: number): Promise<Page>;
   search(query: string, page: number): Promise<Page>;
   details(type: MediaType, id: number): Promise<TitleDetails>;
+  /** Which of the family's services stream this title (subscription, not rent/buy). */
+  servicesFor(type: MediaType, id: number): Promise<string[]>;
 }
 
 const IMG = "https://image.tmdb.org/t/p";
@@ -109,6 +113,12 @@ export class Tmdb implements Catalog {
     };
   }
 
+  async servicesFor(type: MediaType, id: number): Promise<string[]> {
+    const body = await this.get(`/${type}/${id}/watch/providers`);
+    const flatrate: any[] = body?.results?.[this.region]?.flatrate ?? [];
+    return servicesForProviderIds(flatrate.map((p) => Number(p.provider_id)), this.enabledServices).map((s) => s.id);
+  }
+
   async details(type: MediaType, id: number): Promise<TitleDetails> {
     const extra = type === "tv" ? "watch/providers,content_ratings" : "watch/providers,release_dates";
     const body = await this.get(`/${type}/${id}?append_to_response=${extra}`);
@@ -152,6 +162,9 @@ export class SampleCatalog implements Catalog {
     const q = query.toLowerCase();
     const all = this.enabledServices.flatMap((s) => [...this.items(s, "tv"), ...this.items(s, "movie")]);
     return { page: 1, totalPages: 1, results: all.filter((t) => t.title.toLowerCase().includes(q)).slice(0, 30) };
+  }
+  async servicesFor(type: MediaType, id: number): Promise<string[]> {
+    return (await this.details(type, id)).services;
   }
   async details(type: MediaType, id: number): Promise<TitleDetails> {
     const svc = SERVICES[Math.floor(id / 1000) - 1];

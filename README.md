@@ -4,7 +4,8 @@ A home-screen phone app for the family, served by a Home Assistant add-on on a R
 
 - **Home**: control Home Assistant devices from a room list **or a 3D dollhouse** built from a LiDAR scan of your house. Tap a light in 3D to toggle it.
 - **Remote**: full Samsung (Tizen) TV remote: D-pad/swipe pad, volume, app launch, typing into the TV, Wake-on-LAN power-on.
-- **Shows**: browse titles on *your* streaming services (TMDB), tap **Play on TV**.
+- **Shows**: browse titles on *your* streaming services (TMDB), tap **Play on TV**. Search can be limited to your services.
+- **Sports**: the day's games across major leagues (ESPN's public schedule), showing which of your services carries each one, with live scores.
 - **My List**: shared family watchlist.
 
 **Setup guide for the house: [family_remote/DOCS.md](family_remote/DOCS.md)** (it also appears on the add-on's page in Home Assistant).
@@ -19,6 +20,7 @@ Family Remote add-on (Node + Fastify) on the Pi
    ├─ Home Assistant via the Supervisor API (no tokens on phones)
    ├─ Samsung TV: wss://TV:8002 remote channel + http://TV:8001 REST, Wake-on-LAN
    ├─ TMDB catalog (+ optional Watchmode for Netflix deep links)
+   ├─ ESPN public scoreboard (Sports tab)
    └─ /data: PIN sessions, My List, house.glb + device placements, TV pairing token
 ```
 
@@ -33,6 +35,7 @@ family_remote/
     src/home/                ← HA client, safety allowlist, 3D house storage/optimizer, mock HA
     src/tv/                  ← Samsung client, app IDs, deep links, Wake-on-LAN, mock TV
     src/catalog/             ← TMDB + Watchmode
+    src/sports/              ← ESPN schedule + "where can we watch it" mapping
     test/                    ← vitest (fake TV + fake HA servers)
   web/                       ← React + Vite phone app (three.js for the 3D view, lazy-loaded)
 scripts/

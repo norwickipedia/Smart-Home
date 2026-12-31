@@ -32,6 +32,7 @@ export interface Title {
   backdrop: string | null;
   overview: string;
   rating: number | null;
+  services?: string[];
 }
 export interface TitleDetails extends Title {
   genres: string[];
@@ -101,3 +102,28 @@ export const callService = (entity_id: string, service: string, data?: Record<st
   api.post("/api/home/call", { entity_id, service, data });
 
 export const tvKey = (key: string) => api.post("/api/tv/key", { key });
+
+export interface Team {
+  name: string;
+  short: string;
+  abbr: string;
+  logo: string | null;
+  score: string | null;
+  record: string | null;
+}
+export interface Game {
+  id: string;
+  league: string;
+  leagueName: string;
+  start: string;
+  state: "pre" | "in" | "post";
+  detail: string;
+  home: Team;
+  away: Team;
+  broadcasts: string[];
+  watch: { service: string; channel: string; search: string }[];
+}
+export interface League {
+  id: string;
+  name: string;
+}
