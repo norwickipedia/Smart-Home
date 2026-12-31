@@ -16,6 +16,7 @@ import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, typ
 import { planLaunch } from "./tv/deeplink.js";
 import { TEMPLATES, normalizeForLayout, planKeystrokes, validateLayout, type KeyboardLayout } from "./tv/keyboard.js";
 import { JsonStore } from "./store.js";
+import { DEFAULT_ROUTINES } from "./tv/routines.js";
 import type { Sports } from "./sports/espn.js";
 import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
 
@@ -80,6 +81,7 @@ export async function buildApp(deps: AppDeps) {
     typingUntil = Date.now() + ms + 500;
     // Runs in the background: long searches take a while, and the phone shouldn't wait.
     void (async () => {
+      await routineDone; // let "pick profile → Search" finish first
       for (const k of keys) {
         await deps.tv.sendKey(k).catch(() => {});
         await new Promise((r) => setTimeout(r, layout.delayMs));
@@ -89,8 +91,31 @@ export async function buildApp(deps: AppDeps) {
     return { mode: "keys", typed: typed.replace(/_/g, " "), keys: keys.length, seconds: Math.ceil(ms / 1000) };
   };
 
+  // ----- "Get to Search" routines: button presses recorded once per app (profile pick, then Search) -----
+  type Step = { key: string; waitMs: number };
+  // A saved recording (if any) wins; otherwise the built-in steps from tv/routines.ts.
+  const routineFor = (id: string) => {
+    const saved = routines.get()[id];
+    if (saved) return saved;
+    const steps = DEFAULT_ROUTINES[id] ?? [];
+    return steps.length ? { steps, recordedAt: "built-in" } : undefined;
+  };
+  const routines = new JsonStore<Record<string, { steps: Step[]; recordedAt: string }>>(deps.dataDir, "app-routines.json", {});
+  let recording: { service: string; steps: Step[]; last: number } | null = null;
+  let routineDone: Promise<void> = Promise.resolve();
+  const routineSeconds = (steps: Step[]) => Math.ceil(steps.reduce((t, s) => t + s.waitMs, 0) / 1000);
+  const runRoutine = (steps: Step[]) => {
+    routineDone = (async () => {
+      for (const st of steps) {
+        await new Promise((r) => setTimeout(r, st.waitMs));
+        await deps.tv.sendKey(st.key).catch(() => {});
+      }
+    })();
+    return routineSeconds(steps);
+  };
+
   /** Open a service's app, confirming it came up; a clear error if the TV ignores it. */
-  const openService = async (serviceId: string, contentId: string | null = null) => {
+  const openService = async (serviceId: string, contentId: string | null = null, opts: { routine?: boolean; fresh?: boolean } = {}) => {
     const svc = getService(serviceId)!;
     let app = await appFor(svc.id);
     if (!app) {
@@ -99,10 +124,21 @@ export async function buildApp(deps: AppDeps) {
     }
     if (!app) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
     const plan = planLaunch(svc.id, app.appId, contentId, actionTypeFor(app.appType));
+    const routine = routineFor(svc.id);
+    const wantRoutine = Boolean((opts.routine && routine && plan.mode === "app" && !recording) || opts.fresh);
+    // Close the app first so it opens on its profile screen, where the recorded presses start.
+    if (wantRoutine) await deps.tv.closeApp(plan.launch.appId).catch((e) => console.warn(`[tv] couldn't close ${svc.name}: ${(e as Error).message}`));
     try {
       const res = await deps.tv.openApp(plan.launch.appId, plan.launch.actionType, plan.launch.metaTag);
-      return { plan, method: res.method };
-    } catch {
+      // Replay the recorded "pick profile → Search" presses, but only on a fresh start: from an
+      // app that was already open, we don't know which screen it's on.
+      let routineInfo: { seconds: number } | { skipped: "already_open" } | null = null;
+      if (wantRoutine && routine && !opts.fresh) {
+        routineInfo = res.coldStart === false ? { skipped: "already_open" } : { seconds: runRoutine(routine.steps) };
+      }
+      return { plan, method: res.method, coldStart: res.coldStart, routine: routineInfo };
+    } catch (err) {
+      if (err instanceof Conflict) throw err;
       installedAt = 0; // re-read the TV's app list next time
       throw new Error(`The TV didn't open ${svc.name}. An admin can tap ? on the Remote tab to check.`);
     }
@@ -259,6 +295,12 @@ export async function buildApp(deps: AppDeps) {
         if (!KEY_PATTERN.test(key)) throw new BadRequest("Unknown key");
         const cmd = b.cmd === "Press" || b.cmd === "Release" ? b.cmd : "Click";
         await deps.tv.sendKey(key, cmd);
+        if (recording && cmd === "Click") {
+          const now = Date.now();
+          // Keep the pauses (screens need time to load), but within sensible bounds.
+          recording.steps.push({ key, waitMs: Math.min(8000, Math.max(600, now - recording.last)) });
+          recording.last = now;
+        }
       }),
     );
     api.post(
@@ -282,6 +324,43 @@ export async function buildApp(deps: AppDeps) {
         return pressLetters(layout, text);
       }),
     );
+
+    // ----- Recording "pick profile → Search" (admin) -----
+    api.get("/api/tv/routines", { preHandler: requireAdmin }, async () => ({
+      routines: Object.fromEntries(Object.entries(routines.get()).map(([k, v]) => [k, { steps: v.steps.length, seconds: routineSeconds(v.steps), recordedAt: v.recordedAt }])),
+      recording: recording ? { service: recording.service, steps: recording.steps.length } : null,
+    }));
+    api.post(
+      "/api/tv/record/start",
+      { preHandler: requireAdmin },
+      tvAction(async (b) => {
+        const svc = getService(String(b.service ?? ""));
+        if (!svc) throw new BadRequest("Unknown service");
+        recording = null;
+        await ensureOn();
+        const opened = await openService(svc.id, null, { fresh: true });
+        if (opened.coldStart === false) throw new Conflict(`${svc.name} was already open and the TV wouldn't close it. Exit it on the TV (hold Back), then try again.`);
+        // Timing starts once the app is up; the first pause covers the profile screen loading.
+        recording = { service: svc.id, steps: [], last: Date.now() };
+        return { ok: true, service: svc.id };
+      }),
+    );
+    api.get("/api/tv/record", async () => (recording ? { service: recording.service, steps: recording.steps.length } : { service: null }));
+    api.post("/api/tv/record/stop", { preHandler: requireAdmin }, async (req, reply) => {
+      const save = (req.body as any)?.save === true;
+      const rec = recording;
+      recording = null;
+      if (!rec) return reply.code(400).send({ error: "Not recording" });
+      if (!save) return { ok: true, saved: false };
+      if (rec.steps.length === 0) return reply.code(400).send({ error: "No button presses were recorded" });
+      routines.set({ ...routines.get(), [rec.service]: { steps: rec.steps.slice(0, 40), recordedAt: new Date().toISOString() } });
+      return { ok: true, saved: true, steps: rec.steps.length };
+    });
+    api.delete<{ Params: { service: string } }>("/api/tv/routines/:service", { preHandler: requireAdmin }, async (req) => {
+      const { [req.params.service]: _gone, ...rest } = routines.get();
+      routines.set(rest);
+      return { ok: true };
+    });
 
     // ----- Keyboards for apps that draw their own (admin setup) -----
     api.get("/api/tv/keyboards", { preHandler: requireAdmin }, async () => ({ layouts: keyboards.get(), templates: TEMPLATES }));
@@ -340,8 +419,9 @@ export async function buildApp(deps: AppDeps) {
         const svc = getService(String(b.service ?? ""));
         if (!svc) throw new BadRequest("Unknown service");
         await ensureOn();
-        const { method } = await openService(svc.id);
-        return { ok: true, service: svc.id, method };
+        // routine: true from Sports "Watch" (not from the Remote's app buttons).
+        const { method, routine } = await openService(svc.id, null, { routine: b.routine === true });
+        return { ok: true, service: svc.id, method, routine };
       }),
     );
     api.post(
@@ -356,8 +436,8 @@ export async function buildApp(deps: AppDeps) {
         if (deps.watchmode?.enabled && Number.isFinite(tmdbId)) {
           contentId = (await deps.watchmode.contentIds(mediaType, tmdbId).catch(() => ({}) as Record<string, string>))[svc.id] ?? null;
         }
-        const { plan } = await openService(svc.id, contentId);
-        return { ok: true, mode: plan.mode, service: svc.id, title: String(b.title ?? "") };
+        const { plan, routine } = await openService(svc.id, contentId, { routine: true });
+        return { ok: true, routine, mode: plan.mode, service: svc.id, title: String(b.title ?? "") };
       }),
     );
 

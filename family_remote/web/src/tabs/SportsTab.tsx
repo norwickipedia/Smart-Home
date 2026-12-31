@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, typeOnTv, type Game } from "../api";
+import { api, routineMessage, typeOnTv, type Game, type RoutineInfo } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { toast, useStore } from "../store";
@@ -59,7 +59,9 @@ export function SportsTab() {
     const svc = services.find((s) => s.id === option.service);
     try {
       toast(`Opening ${svc?.name ?? option.service}…`);
-      await api.post("/api/tv/launch", { service: option.service });
+      const r = await api.post<{ routine: RoutineInfo }>("/api/tv/launch", { service: option.service, routine: true });
+      const msg = routineMessage(svc?.name ?? option.service, r.routine);
+      if (msg) toast(msg);
       setWatching({ game, option });
     } catch (e) {
       toast((e as Error).message, "error");

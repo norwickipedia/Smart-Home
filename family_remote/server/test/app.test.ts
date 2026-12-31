@@ -180,4 +180,37 @@ describe("API", () => {
     // b: right, OK; a: left, OK; g: down, OK
     expect(keys.slice(-6)).toEqual(["KEY_RIGHT", "KEY_ENTER", "KEY_LEFT", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
   });
+
+  it("records 'pick profile → Search' once and replays it for shows and games, not app buttons", async () => {
+    const ctx = await setup();
+    const admin = (await ctx.login("9999")).cookie!;
+    const post = (url: string, payload: object) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: admin }, payload });
+
+    // Record: the add-on closes and reopens Hulu, then captures the presses.
+    expect((await post("/api/tv/record/start", { service: "hulu" })).statusCode).toBe(200);
+    expect(ctx.tv.log.some((e) => e.type === "close")).toBe(true);
+    await post("/api/tv/key", { key: "KEY_ENTER" }); // pick profile
+    await post("/api/tv/key", { key: "KEY_LEFT" }); // open menu
+    await post("/api/tv/key", { key: "KEY_ENTER" }); // Search
+    const stop = await post("/api/tv/record/stop", { save: true });
+    expect(stop.json()).toMatchObject({ saved: true, steps: 3 });
+
+    // The Remote's Hulu button just opens the app.
+    ctx.tv.log.length = 0;
+    const plain = await post("/api/tv/launch", { service: "hulu" });
+    expect(plain.json().routine).toBeNull();
+    expect(ctx.tv.log.some((e) => e.type === "close")).toBe(false);
+
+    // A show: close, fresh open, then the recorded presses (each at least 0.6 s apart).
+    ctx.tv.log.length = 0;
+    const play = await post("/api/tv/play", { service: "hulu", mediaType: "tv", tmdbId: 1, title: "Bluey" });
+    expect(play.json().routine).toMatchObject({ seconds: 2 });
+    expect(ctx.tv.log[0]).toMatchObject({ type: "close" });
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(ctx.tv.log.filter((e) => e.type === "key").map((e) => e.key)).toEqual(["KEY_ENTER", "KEY_LEFT", "KEY_ENTER"]);
+
+    // Sports "Watch" uses it too.
+    const watch = await post("/api/tv/launch", { service: "hulu", routine: true });
+    expect(watch.json().routine).toMatchObject({ seconds: 2 });
+  }, 10_000);
 });

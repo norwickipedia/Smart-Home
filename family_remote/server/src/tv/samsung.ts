@@ -365,6 +365,15 @@ export class SamsungTv implements TvBackend {
     return started ? "starting" : "ignored";
   }
 
+  async closeApp(appId: string) {
+    if ((await this.appStatus(appId)) === "stopped") return;
+    const res = await fetch(`${this.restBase}/api/v2/applications/${encodeURIComponent(appId)}`, { method: "DELETE", signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`TV answered ${res.status}`);
+    // Give the TV a moment to actually shut the app down.
+    for (let i = 0; i < 10 && (await this.appStatus(appId)) !== "stopped"; i++) await new Promise((r) => setTimeout(r, 300));
+    console.log(`[tv] closed ${appId} so it starts fresh`);
+  }
+
   private async restLaunch(appId: string) {
     const res = await fetch(`${this.restBase}/api/v2/applications/${encodeURIComponent(appId)}`, { method: "POST", signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`TV answered ${res.status}`);
@@ -401,7 +410,7 @@ export class SamsungTv implements TvBackend {
       // This TV can't report app status, so we can't verify: send the first method and hope.
       await steps[0]!.run();
       console.log(`[tv] sent ${steps[0]!.name} for ${appId} after ${tConnected - t0} ms connecting (this TV can't confirm when apps open)`);
-      return { method: `${steps[0]!.name} (unverified)` };
+      return { method: `${steps[0]!.name} (unverified)`, coldStart: null };
     }
     let sentAt = Date.now();
     for (const step of steps) {
@@ -420,7 +429,7 @@ export class SamsungTv implements TvBackend {
             `(connect ${secs(tConnected - t0)} s, launch sent at ${secs(sentAt - t0)} s)`,
         );
         if (remembered !== step.name) this.methodStore.set({ ...this.methodStore.get(), [appId]: step.name });
-        return { method: step.name };
+        return { method: step.name, coldStart: before === "stopped" };
       }
       console.warn(`[tv] the TV ignored ${step.name} for ${appId}`);
     }

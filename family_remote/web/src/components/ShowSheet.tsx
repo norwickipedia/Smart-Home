@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, typeOnTv, type Favorite, type Title, type TitleDetails } from "../api";
+import { api, routineMessage, typeOnTv, type RoutineInfo, type Favorite, type Title, type TitleDetails } from "../api";
 import { getState, toast, useStore } from "../store";
 import { Icon } from "./Icon";
 import { Sheet } from "./Sheet";
@@ -37,7 +37,9 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
     const svc = services.find((s) => s.id === serviceId);
     try {
       toast(`Opening ${svc?.name}…`);
-      const r = await api.post<{ mode: "deeplink" | "app" }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title });
+      const r = await api.post<{ mode: "deeplink" | "app"; routine: RoutineInfo }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title });
+      const msg = routineMessage(svc?.name ?? serviceId, r.routine);
+      if (msg) toast(msg);
       if (r.mode === "app") setTypeHint({ service: svc?.name ?? serviceId, serviceId, text: t.title });
       else {
         toast(`Playing on ${svc?.name}`);

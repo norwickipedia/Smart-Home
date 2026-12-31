@@ -24,6 +24,8 @@ export interface LaunchRequest {
 export interface OpenResult {
   /** How the app was opened, e.g. "ws:DEEP_LINK", "rest", or "ws:DEEP_LINK (unverified)". */
   method: string;
+  /** true = the app started fresh (profile picker likely); false = it was already open; null = can't tell. */
+  coldStart?: boolean | null;
 }
 
 export interface TvBackend {
@@ -37,6 +39,8 @@ export interface TvBackend {
   /** Open an app and confirm it came up, trying other launch methods if the TV ignores the first. Throws if none work. */
   openApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult>;
   installedApps(): Promise<InstalledApp[] | null>;
+  /** Close an app so the next launch starts fresh (on its profile screen). Best effort. */
+  closeApp(appId: string): Promise<void>;
   /** True while the TV's own on-screen keyboard is showing, the only time sendText reaches the TV. */
   keyboardOpen(): boolean;
   powerOn(): Promise<void>;

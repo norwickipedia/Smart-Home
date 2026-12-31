@@ -79,17 +79,17 @@ describe("openApp", () => {
   it("uses the preferred method when the TV obeys it", async () => {
     const t = await fakeTv("ws:NATIVE_LAUNCH");
     const tv = await tvFor(t);
-    expect(await tv.openApp(HULU, "NATIVE_LAUNCH")).toEqual({ method: "ws:NATIVE_LAUNCH" });
+    expect(await tv.openApp(HULU, "NATIVE_LAUNCH")).toMatchObject({ method: "ws:NATIVE_LAUNCH" });
     expect(t.tried).toEqual(["ws:NATIVE_LAUNCH"]);
   });
 
   it("falls back to REST when the TV ignores the websocket launch, and remembers it", async () => {
     const t = await fakeTv("rest");
     const tv = await tvFor(t);
-    expect(await tv.openApp(HULU, "DEEP_LINK")).toEqual({ method: "rest" });
+    expect(await tv.openApp(HULU, "DEEP_LINK")).toMatchObject({ method: "rest" });
     expect(t.tried).toEqual(["ws:DEEP_LINK", "rest"]);
     t.reset();
-    expect(await tv.openApp(HULU, "DEEP_LINK")).toEqual({ method: "rest" });
+    expect(await tv.openApp(HULU, "DEEP_LINK")).toMatchObject({ method: "rest" });
     expect(t.tried).toEqual(["rest"]);
     // ...and still remembers after the add-on restarts.
     const dir = mkdtempSync(join(tmpdir(), "fr-"));
@@ -99,14 +99,14 @@ describe("openApp", () => {
     first.stop();
     const restarted = await tvFor(t, dir);
     t.reset();
-    expect(await restarted.openApp(HULU, "DEEP_LINK")).toEqual({ method: "rest" });
+    expect(await restarted.openApp(HULU, "DEEP_LINK")).toMatchObject({ method: "rest" });
     expect(t.tried).toEqual(["rest"]);
   });
 
   it("tries the other action type last", async () => {
     const t = await fakeTv("ws:NATIVE_LAUNCH");
     const tv = await tvFor(t);
-    expect(await tv.openApp(HULU, "DEEP_LINK")).toEqual({ method: "ws:NATIVE_LAUNCH" });
+    expect(await tv.openApp(HULU, "DEEP_LINK")).toMatchObject({ method: "ws:NATIVE_LAUNCH" });
     expect(t.tried).toEqual(["ws:DEEP_LINK", "rest", "ws:NATIVE_LAUNCH"]);
   });
 
@@ -114,7 +114,7 @@ describe("openApp", () => {
     const t = await fakeTv("ws:DEEP_LINK", true, 1500); // loads slower than verifyMs (600 in tests)
     const tv = await tvFor(t);
     const [a, b] = await Promise.all([tv.openApp(HULU, "DEEP_LINK"), tv.openApp(HULU, "DEEP_LINK")]);
-    expect(a).toEqual({ method: "ws:DEEP_LINK" });
+    expect(a).toMatchObject({ method: "ws:DEEP_LINK" });
     expect(b).toEqual(a);
     expect(t.tried).toEqual(["ws:DEEP_LINK"]);
   });
@@ -128,7 +128,7 @@ describe("openApp", () => {
   it("sends once without verifying when the TV can't report app status", async () => {
     const t = await fakeTv("none", false);
     const tv = await tvFor(t);
-    expect(await tv.openApp(HULU, "DEEP_LINK")).toEqual({ method: "ws:DEEP_LINK (unverified)" });
+    expect(await tv.openApp(HULU, "DEEP_LINK")).toMatchObject({ method: "ws:DEEP_LINK (unverified)" });
     await new Promise((r) => setTimeout(r, 50));
     expect(t.tried).toEqual(["ws:DEEP_LINK"]);
   });

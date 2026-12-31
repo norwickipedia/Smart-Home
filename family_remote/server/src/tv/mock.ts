@@ -8,6 +8,8 @@ export class MockTv implements TvBackend {
   refuseLaunch = false;
   /** Tests/demo: whether the fake TV's own keyboard is open. */
   imeOpen = true;
+  /** Apps the fake TV has open (a second launch is a resume, not a cold start). */
+  openApps = new Set<string>();
   keyboardOpen() {
     return this.imeOpen;
   }
@@ -51,8 +53,14 @@ export class MockTv implements TvBackend {
   }
   async openApp(appId: string, actionType: ActionType, metaTag?: string): Promise<OpenResult> {
     if (this.refuseLaunch) throw new Error("The TV didn't open the app");
+    const wasOpen = this.openApps.has(appId);
+    this.openApps.add(appId);
     await this.launch({ appId, actionType, ...(metaTag ? { metaTag } : {}) });
-    return { method: `ws:${actionType}` };
+    return { method: `ws:${actionType}`, coldStart: !wasOpen };
+  }
+  async closeApp(appId: string) {
+    this.log.push({ type: "close", appId });
+    this.openApps.delete(appId);
   }
   async installedApps(): Promise<InstalledApp[]> {
     return SERVICES.map((s) => ({ appId: s.tizenAppIds[0]!, name: s.name }));
