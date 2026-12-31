@@ -4,9 +4,12 @@ import {
   type Entity,
   type HomeBackend,
   domainOf,
+  isUsefulEntity,
   makeEntityFilter,
   slimAttributes,
 } from "./entities.js";
+
+const FORECAST_REFRESH_MS = 30 * 60_000;
 
 interface HaState {
   entity_id: string;
@@ -48,6 +51,9 @@ export class HomeAssistant implements HomeBackend {
   private deviceAreas = new Map<string, string | null>();
   private listeners: ((e: Entity) => void)[] = [];
   private allowed: (id: string) => boolean;
+  /** Today's high/low per weather entity (HA only gives these through a service call). */
+  private forecasts = new Map<string, { high?: number; low?: number }>();
+  private forecastTimer?: NodeJS.Timeout;
   private retryMs = 1000;
   connected = false;
 
@@ -101,6 +107,11 @@ export class HomeAssistant implements HomeBackend {
           await this.loadAll();
           await this.send({ type: "subscribe_events", event_type: "state_changed" });
           console.log(`[ha] connected, ${this.entities.size} entities visible to the app`);
+          void this.refreshForecasts();
+          if (!this.forecastTimer) {
+            this.forecastTimer = setInterval(() => void this.refreshForecasts(), FORECAST_REFRESH_MS);
+            this.forecastTimer.unref();
+          }
         } catch (err) {
           console.error("[ha] initial load failed:", err);
         }
@@ -162,7 +173,7 @@ export class HomeAssistant implements HomeBackend {
   }
 
   private toEntity(s: HaState): Entity | null {
-    if (!this.allowed(s.entity_id)) return null;
+    if (!this.allowed(s.entity_id) || !isUsefulEntity(s.entity_id, s.attributes)) return null;
     const reg = this.registry.get(s.entity_id);
     if (reg && (reg.hidden_by || reg.disabled_by || reg.entity_category)) return null;
     const area = reg?.area_id ?? (reg?.device_id ? this.deviceAreas.get(reg.device_id) ?? null : null);
@@ -172,8 +183,57 @@ export class HomeAssistant implements HomeBackend {
       name: String(s.attributes.friendly_name ?? reg?.name ?? s.entity_id),
       state: s.state,
       area_id: area,
-      attributes: slimAttributes(s.attributes),
+      attributes: slimAttributes(this.withForecast(s.entity_id, s.attributes)),
     };
+  }
+
+  private withForecast(entityId: string, attrs: Record<string, unknown>): Record<string, unknown> {
+    const f = this.forecasts.get(entityId);
+    return f ? { ...attrs, forecast_high: f.high, forecast_low: f.low } : attrs;
+  }
+
+  /** Ask HA for today's high/low of each weather entity, then push the updated entities to phones. */
+  private async refreshForecasts() {
+    const ids = [...this.entities.keys()].filter((id) => domainOf(id) === "weather");
+    for (const id of ids) {
+      try {
+        const r = await this.send({
+          type: "call_service",
+          domain: "weather",
+          service: "get_forecasts",
+          service_data: { type: "daily" },
+          target: { entity_id: id },
+          return_response: true,
+        });
+        const today = r?.response?.[id]?.forecast?.[0];
+        if (!today) continue;
+        const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+        this.forecasts.set(id, { high: num(today.temperature), low: num(today.templow) });
+        const e = this.entities.get(id);
+        if (!e) continue;
+        const next = { ...e, attributes: { ...e.attributes, ...slimAttributes({ forecast_high: num(today.temperature), forecast_low: num(today.templow) }) } };
+        this.entities.set(id, next);
+        for (const l of this.listeners) l(next);
+      } catch {
+        // Some weather services have no daily forecast; the app just leaves out high/low.
+      }
+    }
+  }
+
+  async getHistory(entityId: string, hours: number): Promise<{ t: number; v: number }[]> {
+    if (!this.entities.has(entityId)) throw new Error(`Unknown entity ${entityId}`);
+    const r = await this.send({
+      type: "history/history_during_period",
+      start_time: new Date(Date.now() - hours * 3_600_000).toISOString(),
+      entity_ids: [entityId],
+      minimal_response: true,
+      no_attributes: true,
+      significant_changes_only: false,
+    });
+    const rows: { s: string; lu: number }[] = r?.[entityId] ?? [];
+    return rows
+      .map((row) => ({ t: Math.round(row.lu * 1000), v: Number(row.s) }))
+      .filter((p) => Number.isFinite(p.v) && Number.isFinite(p.t));
   }
 
   getEntities(): Entity[] {

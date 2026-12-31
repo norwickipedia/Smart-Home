@@ -102,3 +102,24 @@ export function lightColor(e: Entity): string {
   if (k && k > 4500) return "#e8f0ff";
   return "#ffcf7a";
 }
+
+/** Weather and room sensors are only shown, never controlled. */
+export function isDevice(e: Entity): boolean {
+  return e.domain !== "sensor" && e.domain !== "weather";
+}
+
+/** How "full" a device is, 0–100, for the fill bar on its tile. */
+export function fillLevel(e: Entity): number {
+  if (!isOn(e)) return 0;
+  if (e.domain === "light" && typeof e.attributes.brightness === "number") return Math.max(8, Math.round((e.attributes.brightness / 255) * 100));
+  if (e.domain === "fan" && typeof e.attributes.percentage === "number") return Math.max(8, e.attributes.percentage);
+  if (e.domain === "cover" && typeof e.attributes.current_position === "number") return Math.max(8, e.attributes.current_position);
+  return 100;
+}
+
+/** "71.25" → "71.3", "45" → "45". */
+export function formatReading(state: string): string {
+  const n = Number(state);
+  if (!Number.isFinite(n)) return state;
+  return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, "");
+}

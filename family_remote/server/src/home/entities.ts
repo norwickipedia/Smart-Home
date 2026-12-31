@@ -27,6 +27,14 @@ export const SUPPORTED_DOMAINS = [
   "media_player",
 ] as const;
 
+/** Shown in the app but never controlled: there are no services for them in ALLOWED_SERVICES. */
+export const READ_ONLY_DOMAINS = ["sensor", "weather"] as const;
+
+/** Sensor kinds the app shows as room readings. Other sensors (battery, signal, power…) stay hidden. */
+export const SENSOR_CLASSES = ["temperature", "humidity", "pm25", "pm10", "co2", "aqi", "illuminance"] as const;
+
+const VISIBLE_DOMAINS: readonly string[] = [...SUPPORTED_DOMAINS, ...READ_ONLY_DOMAINS];
+
 /** Only these services (and data keys) can be called from the app. */
 const ALLOWED_SERVICES: Record<string, Record<string, string[]>> = {
   light: { turn_on: ["brightness_pct", "color_temp_kelvin", "rgb_color"], turn_off: [], toggle: [] },
@@ -65,6 +73,10 @@ const KEEP_ATTRS = [
   "device_class",
   "media_title",
   "source",
+  "temperature_unit",
+  "humidity",
+  "forecast_high",
+  "forecast_low",
 ];
 
 export function domainOf(entityId: string): string {
@@ -80,10 +92,16 @@ function globToRegExp(glob: string): RegExp {
 export function makeEntityFilter(allowlist: string[]): (entityId: string) => boolean {
   const patterns = allowlist.map(globToRegExp);
   return (entityId) => {
-    if (!(SUPPORTED_DOMAINS as readonly string[]).includes(domainOf(entityId))) return false;
+    if (!VISIBLE_DOMAINS.includes(domainOf(entityId))) return false;
     if (patterns.length === 0) return true;
     return patterns.some((p) => p.test(entityId));
   };
+}
+
+/** Sensors are only shown when they are a room reading the app knows how to display. */
+export function isUsefulEntity(entityId: string, attrs: Record<string, unknown>): boolean {
+  if (domainOf(entityId) !== "sensor") return true;
+  return (SENSOR_CLASSES as readonly string[]).includes(String(attrs.device_class ?? ""));
 }
 
 export function slimAttributes(attrs: Record<string, unknown>): Record<string, unknown> {
@@ -120,5 +138,7 @@ export interface HomeBackend {
   getAreas(): Area[];
   callService(domain: string, service: string, entityId: string, data: Record<string, unknown>): Promise<void>;
   onChange(cb: (entity: Entity) => void): void;
+  /** Numeric history of a visible sensor, oldest first (t = ms since epoch). */
+  getHistory(entityId: string, hours: number): Promise<{ t: number; v: number }[]>;
   readonly connected: boolean;
 }

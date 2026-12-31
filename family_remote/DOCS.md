@@ -34,7 +34,7 @@ One home-screen app for the whole family:
 | `hulu_live_tv` | Turn on if you have **Hulu + Live TV**. Games on ESPN, ABC, FOX, CBS, NBC, TNT and similar channels then show a **Hulu** button. |
 | `sports_leagues` | Which leagues the Sports tab shows. Also available: `wcbb` (women's college basketball), `wnba`. |
 | `tv_app_ids` | Leave empty. Only if an app button doesn't open its app: add `service=appId` lines using the IDs from **Remote → TV apps** (e.g. `hulu=3201601007625`). |
-| `entity_allowlist` | Which HA devices the family sees. Empty = all lights/switches/fans/scenes/scripts/climate/locks/covers. Supports wildcards: `light.*`, `switch.coffee_maker`, `*kitchen*`. |
+| `entity_allowlist` | Which HA devices the family sees. Empty = all lights/switches/fans/scenes/scripts/climate/locks/covers, plus weather and room sensors (temperature, humidity, air quality, light level), which are shown but can never be changed. Supports wildcards: `light.*`, `switch.coffee_maker`, `*kitchen*`. |
 
 Restart the add-on after changing options.
 
@@ -116,7 +116,7 @@ No app changes are needed: phones only ever talk to the Pi.
 | Problem | Fix |
 |---|---|
 | "Can't reach Home Assistant" | Restart the add-on. Check its **Log** tab. |
-| A device is missing | It's filtered by `entity_allowlist`, hidden in HA, or a sensor (sensors aren't shown). |
+| A device is missing | It's filtered by `entity_allowlist` or hidden in HA. Sensors only appear if they are a temperature, humidity, air-quality or light-level reading; others (battery, signal, power) stay hidden. |
 | TV shows "Off" while it's on | Check `tv_host`. The TV and Pi must be on the same network. |
 | TV won't turn on from the app | Check `tv_mac` and *Power On with Mobile*. Some TVs only wake over Ethernet, not Wi-Fi. |
 | A service says "not installed on the TV" | Install that app on the TV, then restart the add-on. |

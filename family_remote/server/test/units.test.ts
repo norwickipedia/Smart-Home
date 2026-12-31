@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkServiceCall, makeEntityFilter, ServiceNotAllowedError } from "../src/home/entities.js";
+import { checkServiceCall, isUsefulEntity, makeEntityFilter, ServiceNotAllowedError } from "../src/home/entities.js";
 import { haWebSocketUrl } from "../src/home/ha.js";
 import { discoverPath, toTitle, Tmdb } from "../src/catalog/tmdb.js";
 import { contentIdFromUrl, planLaunch } from "../src/tv/deeplink.js";
@@ -10,8 +10,16 @@ describe("entity filter", () => {
   it("allows all supported domains when the allowlist is empty", () => {
     const f = makeEntityFilter([]);
     expect(f("light.kitchen")).toBe(true);
-    expect(f("sensor.temperature")).toBe(false);
+    expect(f("sensor.temperature")).toBe(true); // read-only
+    expect(f("weather.home")).toBe(true); // read-only
     expect(f("automation.morning")).toBe(false);
+  });
+  it("only shows sensors that are room readings", () => {
+    expect(isUsefulEntity("sensor.office_temp", { device_class: "temperature" })).toBe(true);
+    expect(isUsefulEntity("sensor.office_humidity", { device_class: "humidity" })).toBe(true);
+    expect(isUsefulEntity("sensor.phone_battery", { device_class: "battery" })).toBe(false);
+    expect(isUsefulEntity("sensor.power", {})).toBe(false);
+    expect(isUsefulEntity("light.kitchen", {})).toBe(true);
   });
   it("supports globs", () => {
     const f = makeEntityFilter(["light.*", "switch.coffee_maker"]);
@@ -32,6 +40,10 @@ describe("service call safety", () => {
     expect(() => checkServiceCall("lock.front", "turn_on")).toThrow(ServiceNotAllowedError);
     expect(() => checkServiceCall("light.kitchen", "turn_on", { entity_id: "lock.front" })).toThrow(ServiceNotAllowedError);
     expect(() => checkServiceCall("light.kitchen", "turn_on", { brightness_pct: { x: 1 } as any })).toThrow(ServiceNotAllowedError);
+  });
+  it("never controls sensors or weather", () => {
+    expect(() => checkServiceCall("sensor.office_temp", "turn_on")).toThrow(ServiceNotAllowedError);
+    expect(() => checkServiceCall("weather.home", "get_forecasts")).toThrow(ServiceNotAllowedError);
   });
 });
 

@@ -5,6 +5,7 @@ import { api, type HouseConfig, type HouseInfo, type Vec3 } from "../../api";
 import { ConfirmSheet } from "../../components/EntityControls";
 import { Icon, iconForEntity } from "../../components/Icon";
 import { PinScreen } from "../../components/PinScreen";
+import { isDevice } from "../../devices";
 import { Sheet } from "../../components/Sheet";
 import { toast, useStore } from "../../store";
 import { DeviceMarker } from "./DeviceMarker";
@@ -60,7 +61,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
   const unplaced = useMemo(() => {
     const placed = new Set(config?.markers.map((m) => m.entity_id));
     return Object.values(entities)
-      .filter((e) => !placed.has(e.entity_id) && e.domain !== "scene" && e.domain !== "script")
+      .filter((e) => !placed.has(e.entity_id) && isDevice(e) && e.domain !== "scene" && e.domain !== "script")
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [config, entities]);
 

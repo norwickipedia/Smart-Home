@@ -197,6 +197,19 @@ export async function buildApp(deps: AppDeps) {
     // ----- Home Assistant -----
     api.get("/api/home", async () => ({ connected: deps.home.connected, areas: deps.home.getAreas(), entities: deps.home.getEntities() }));
 
+    // Graph data for a room sensor. Only sensors the app can already see, and at most a week back.
+    api.get<{ Params: { id: string }; Querystring: { hours?: string } }>("/api/home/history/:id", async (req, reply) => {
+      const id = req.params.id;
+      const visible = deps.home.getEntities().some((e) => e.entity_id === id && e.domain === "sensor");
+      if (!visible) return reply.code(404).send({ error: "No such sensor" });
+      const hours = Math.min(Math.max(Number(req.query.hours) || 24, 1), 168);
+      try {
+        return { entity_id: id, hours, points: await deps.home.getHistory(id, hours) };
+      } catch (err) {
+        return reply.code(502).send({ error: (err as Error).message });
+      }
+    });
+
     api.post<{ Body: { entity_id: string; service: string; data?: Record<string, unknown> } }>("/api/home/call", async (req, reply) => {
       const { entity_id, service, data } = req.body ?? ({} as any);
       if (typeof entity_id !== "string" || typeof service !== "string") return reply.code(400).send({ error: "entity_id and service required" });

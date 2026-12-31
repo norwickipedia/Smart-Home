@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { callService, type Entity } from "../api";
-import { confirmText, isOn, isToggleable, primaryAction, stateLabel } from "../devices";
+import { confirmText, fillLevel, isOn, isToggleable, primaryAction, stateLabel } from "../devices";
 import { patchEntity, toast, useStore } from "../store";
 import { Icon, iconForEntity } from "./Icon";
 import { Sheet } from "./Sheet";
@@ -21,6 +21,7 @@ export function EntityCard({ entity, onDetails }: { entity: Entity; onDetails: (
     <>
       <button
         className={`tile ${on ? "on" : ""} ${entity.domain} ${entity.state === "unavailable" ? "unavailable" : ""}`}
+        style={{ "--level": `${fillLevel(entity)}%` } as React.CSSProperties}
         onClick={() => !longPress.fired.current && tap()}
         {...longPress.handlers}
       >

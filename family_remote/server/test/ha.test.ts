@@ -4,7 +4,7 @@ import { WebSocketServer } from "ws";
 import { HomeAssistant } from "../src/home/ha.js";
 
 /** Minimal fake of Home Assistant's WebSocket API. */
-function fakeHa(token: string) {
+function fakeHa(token: string, extra: object[] = []) {
   const calls: any[] = [];
   let push: ((m: object) => void) | null = null;
   const http = createServer();
@@ -32,10 +32,16 @@ function fakeHa(token: string) {
             { entity_id: "light.kitchen", state: "off", attributes: { friendly_name: "Kitchen", brightness: null, secret_attr: "x" } },
             { entity_id: "switch.hidden", state: "on", attributes: {} },
             { entity_id: "sensor.power", state: "12", attributes: {} },
+            ...extra,
           ]);
         case "subscribe_events":
           return result(null);
+        case "history/history_during_period":
+          return result({ [m.entity_ids[0]]: [{ s: "20.5", lu: 1700000000 }, { s: "unavailable", lu: 1700000600 }, { s: "21", lu: 1700001200.5 }] });
         case "call_service":
+          if (m.domain === "weather" && m.return_response) {
+            return result({ response: { [m.target.entity_id]: { forecast: [{ temperature: 55, templow: 41 }] } } });
+          }
           calls.push(m);
           return result({});
       }
@@ -70,5 +76,26 @@ describe("HomeAssistant client", () => {
     await client.callService("light", "turn_on", "light.kitchen", { brightness_pct: 50 });
     expect(ha.calls[0]).toMatchObject({ domain: "light", service: "turn_on", service_data: { brightness_pct: 50 }, target: { entity_id: "light.kitchen" } });
     await expect(client.callService("switch", "turn_on", "switch.hidden", {})).rejects.toThrow(/Unknown entity/);
+  });
+
+  it("shows room sensors and weather (with today's high/low) and reads sensor history", async () => {
+    const ha = await fakeHa("secret", [
+      { entity_id: "sensor.kitchen_temp", state: "21", attributes: { device_class: "temperature", unit_of_measurement: "°C" } },
+      { entity_id: "sensor.phone_battery", state: "80", attributes: { device_class: "battery" } },
+      { entity_id: "weather.home", state: "sunny", attributes: { temperature: 50, temperature_unit: "°F", humidity: 60 } },
+    ]);
+    close = ha.close;
+    const client = new HomeAssistant(ha.url, "secret", []);
+    await client.start();
+    await new Promise((r) => setTimeout(r, 50));
+    const ids = client.getEntities().map((e) => e.entity_id).sort();
+    expect(ids).toEqual(["light.kitchen", "sensor.kitchen_temp", "weather.home"]);
+    const weather = client.getEntities().find((e) => e.entity_id === "weather.home")!;
+    expect(weather.attributes).toMatchObject({ temperature: 50, forecast_high: 55, forecast_low: 41 });
+    expect(await client.getHistory("sensor.kitchen_temp", 24)).toEqual([
+      { t: 1700000000000, v: 20.5 },
+      { t: 1700001200500, v: 21 },
+    ]);
+    expect(ha.calls).toEqual([]); // reading the forecast is not a device command
   });
 });

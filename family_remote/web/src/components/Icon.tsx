@@ -39,6 +39,23 @@ const PATHS: Record<string, string> = {
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
   play: "M7 4v16l13-8z",
   info: "M12 8h.01M11 12h1v5h1M12 3a9 9 0 100 18 9 9 0 000-18z",
+  sofa: "M5 11V8a2 2 0 012-2h10a2 2 0 012 2v3M3 12a2 2 0 012 2v1h14v-1a2 2 0 114 0v4H1v-4a2 2 0 012-2zM4 18v2M20 18v2",
+  fork: "M7 3v7M5 3v5a2 2 0 004 0V3M7 10v11M17 21V3c-2 1.5-3 4-3 7v3h3",
+  bed: "M3 6v14M3 16h18M21 20v-7a3 3 0 00-3-3h-7v6M7 13a2 2 0 100-4 2 2 0 000 4",
+  desk: "M2 13h20M4 13v8M20 13v8M8 4h8v6H8zM12 10v3",
+  bath: "M3 12h18v2a6 6 0 01-6 6H9a6 6 0 01-6-6zM6 12V6a2 2 0 014 0M7 20l-1 2M17 20l1 2",
+  sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 119.5 4a6.5 6.5 0 0010.5 10.5z",
+  cloud: "M7 19a4.5 4.5 0 01-.6-9A6 6 0 0118 9.5a4.75 4.75 0 01-.5 9.5z",
+  partly: "M8 2.5V4M3.6 4.6l1 1M2 9h1.5M12.4 4.6l-1 1M5 11.5A3.5 3.5 0 0111.2 8M8.5 21a4 4 0 01-.5-8 5.5 5.5 0 0110.6-.8A4.4 4.4 0 0118 21z",
+  rain: "M7 15a4.5 4.5 0 01-.6-9A6 6 0 0118 5.5a4.75 4.75 0 01-.5 9.5zM8 18l-1 3M12 18l-1 3M16 18l-1 3",
+  snow: "M7 15a4.5 4.5 0 01-.6-9A6 6 0 0118 5.5a4.75 4.75 0 01-.5 9.5zM8 19h.01M12 18h.01M16 19h.01M10 22h.01M14 22h.01",
+  storm: "M7 15a4.5 4.5 0 01-.6-9A6 6 0 0118 5.5a4.75 4.75 0 01-.5 9.5zM13 14l-3 4h4l-3 4",
+  fog: "M4 8h16M2 12h20M4 16h16M7 20h10",
+  drop: "M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z",
+  air: "M3 8h11a3 3 0 10-3-3M3 12h16a3 3 0 11-3 3M3 16h8",
+  snowflake: "M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9 3.5l3 2 3-2M9 20.5l3-2 3 2",
+  flame: "M12 22a7 7 0 007-7c0-4-3-6.5-4-10-2 2-3 4-3 6-1-1-2-2.5-2-4.5-3 2-5 5.5-5 8.5a7 7 0 007 7z",
   trophy: "M8 4h8v5a4 4 0 01-8 0zM8 6H4v1a4 4 0 004 4M16 6h4v1a4 4 0 01-4 4M12 13v4M8 21h8M9 17h6v4H9z",
 };
 
@@ -62,7 +79,11 @@ export function iconForEntity(domain: string, state: string, deviceClass?: strin
     case "lock":
       return state === "locked" ? "lock" : "unlock";
     case "climate":
-      return "thermo";
+      return state === "cool" ? "snowflake" : state === "heat" ? "flame" : "thermo";
+    case "sensor":
+      return iconForSensor(deviceClass);
+    case "weather":
+      return iconForWeather(state);
     case "cover":
       return deviceClass === "garage" ? "garage" : "menu";
     case "scene":
@@ -74,4 +95,63 @@ export function iconForEntity(domain: string, state: string, deviceClass?: strin
     default:
       return "info";
   }
+}
+
+export function iconForSensor(deviceClass?: string): string {
+  switch (deviceClass) {
+    case "temperature":
+      return "thermo";
+    case "humidity":
+      return "drop";
+    case "illuminance":
+      return "sun";
+    default:
+      return "air"; // pm2.5, pm10, CO₂, air quality
+  }
+}
+
+/** Home Assistant weather conditions → icon. */
+export function iconForWeather(condition: string): string {
+  switch (condition) {
+    case "sunny":
+    case "clear-day":
+      return "sun";
+    case "clear-night":
+      return "moon";
+    case "partlycloudy":
+      return "partly";
+    case "cloudy":
+      return "cloud";
+    case "rainy":
+    case "pouring":
+      return "rain";
+    case "snowy":
+    case "snowy-rainy":
+    case "hail":
+      return "snow";
+    case "lightning":
+    case "lightning-rainy":
+      return "storm";
+    case "fog":
+      return "fog";
+    case "windy":
+    case "windy-variant":
+      return "air";
+    default:
+      return "cloud";
+  }
+}
+
+/** A guess from the room's name, so "Kid's Bedroom" gets a bed and "Office" a desk. */
+export function iconForRoom(name: string): string {
+  const n = name.toLowerCase();
+  if (/living|family|lounge|den|great room/.test(n)) return "sofa";
+  if (/kitchen|dining|pantry/.test(n)) return "fork";
+  if (/bed|nursery|kid|guest|primary|master/.test(n)) return "bed";
+  if (/office|study|desk/.test(n)) return "desk";
+  if (/bath|shower|powder/.test(n)) return "bath";
+  if (/garage/.test(n)) return "garage";
+  if (/patio|yard|garden|porch|deck|outdoor|outside|backyard|front/.test(n)) return "sun";
+  if (/tv|media|theater|theatre|game/.test(n)) return "tv";
+  return "home";
 }

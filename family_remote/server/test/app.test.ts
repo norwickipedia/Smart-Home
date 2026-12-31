@@ -47,6 +47,17 @@ describe("API", () => {
     expect(r.json().entities.length).toBeGreaterThan(3);
   });
 
+  it("serves sensor history for visible sensors only", async () => {
+    const { cookie } = await ctx.login("1234");
+    const get = (url: string) => ctx.app.inject({ url, cookies: { fr_session: cookie! } });
+    const r = await get("/api/home/history/sensor.living_room_temperature?hours=24");
+    expect(r.statusCode).toBe(200);
+    expect(r.json().points.length).toBeGreaterThan(10);
+    expect((await get("/api/home/history/light.ceiling")).statusCode).toBe(404);
+    expect((await get("/api/home/history/sensor.not_there")).statusCode).toBe(404);
+    expect((await ctx.app.inject({ url: "/api/home/history/sensor.living_room_temperature" })).statusCode).toBe(401);
+  });
+
   it("locks out repeated wrong PINs", async () => {
     for (let i = 0; i < 5; i++) await ctx.login("0000");
     expect((await ctx.login("1234")).status).toBe(429);
