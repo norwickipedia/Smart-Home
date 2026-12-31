@@ -24,7 +24,7 @@ One home-screen app for the whole family:
 | Option | What to put |
 |---|---|
 | `family_pin` | A PIN everyone types once per phone. Leave empty for no PIN (anyone on your Wi-Fi can use it). |
-| `admin_pin` | A second PIN, for you, that unlocks setup: uploading the 3D house and placing devices. |
+| `admin_pin` | A second PIN, for you, that unlocks setup: designing or uploading the 3D house and placing devices. |
 | `tv_host` | Your TV's IP address. Reserve it in your router so it never changes. Empty = demo TV. |
 | `tv_mac` | The TV's MAC address (TV: Settings → General → Network → Network Status → IP Settings). Used to turn the TV **on**. |
 | `tmdb_api_key` | Free key from [themoviedb.org](https://www.themoviedb.org/settings/api). Without it you see sample titles. |
@@ -58,6 +58,21 @@ If you accidentally chose *Deny*: on the TV open **Device Connection Manager →
 It now has its own icon and opens full-screen like a regular app. Updates arrive automatically whenever you update the add-on. Nothing needs reinstalling.
 
 ## 5. Make the 3D house
+
+### Option A: draw it in the home designer (no special phone needed)
+
+Easiest on a computer: open the app's address (for example `http://192.168.1.182:8099`) in a desktop browser.
+
+1. **Home → 3D → 🔒** → enter the **admin PIN** → **Design your house** (or **Design** once you have one).
+2. **Draw room**, then drag out each room on the grid (each square is 1 foot). Rooms that touch share a wall. Name each room, set its size exactly and pick a floor.
+3. **Add door**, then click a wall to cut a doorway. Drag a door to slide it along the wall.
+4. Click furniture on the left (beds, sofas, tables, chairs, kitchen, bathroom, lamps…) or drag it onto the plan. Drag to move, **R** to turn, **Delete** to remove, **Ctrl+Z** to undo.
+5. Click a lamp, ceiling light or plug and choose its **Home Assistant device**. In the 3D view it glows when on, and tapping it switches it.
+6. Check the **3D** tab, then **Save**.
+
+The design is stored on the Pi with the add-on's other settings. When a design exists, the 3D view shows it instead of an uploaded scan.
+
+### Option B: scan it with a LiDAR iPhone
 
 1. Use an iPhone or iPad **with LiDAR** (iPhone 12 Pro or newer *Pro* models, iPad Pro).
 2. Scan your home with a 3D room-scanning app (search the App Store for "room scanner" / "3D scanner"). Do one floor at a time or the whole house in one scan.

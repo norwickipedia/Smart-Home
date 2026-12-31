@@ -1,0 +1,161 @@
+/**
+ * Everything the home designer can place: its default size (meters), how it looks
+ * on the floor plan, and how to build it in 3D out of simple boxes and cylinders.
+ * Local 3D coordinates: the item's center is at x=0, z=0, the floor at y=0, its front faces +z.
+ */
+
+export type Part =
+  | { kind: "box"; size: [number, number, number]; at: [number, number, number]; color: string }
+  | { kind: "cyl"; r: number; r2?: number; h: number; at: [number, number, number]; color: string; seg?: number };
+
+export interface CatalogItem {
+  type: string;
+  label: string;
+  group: "Bedroom" | "Living" | "Dining & office" | "Kitchen" | "Bathroom" | "Lights & devices" | "Other";
+  w: number;
+  d: number;
+  /** Icon on the plan and in the picker (from components/Icon). */
+  icon: string;
+  /** Lamps and ceiling lights: suggest light/switch devices first and show as round on the plan. */
+  light?: boolean;
+  /** Height of the tappable device marker when this item is linked to a device. */
+  markerY: (wallHeight: number) => number;
+  parts: (w: number, d: number, wallHeight: number) => Part[];
+}
+
+const C = {
+  wood: "#a87b52",
+  darkWood: "#5e4330",
+  lightWood: "#d2b48c",
+  fabric: "#5f7fae",
+  grey: "#8b909a",
+  cream: "#efe9df",
+  white: "#f3f2ee",
+  metal: "#a3a8b0",
+  black: "#2b2d33",
+  green: "#4f8a52",
+  shade: "#ffe3a6",
+  terracotta: "#b9643f",
+  blanket: "#c9725f",
+  water: "#a8d4ea",
+};
+
+const box = (size: [number, number, number], at: [number, number, number], color: string): Part => ({ kind: "box", size, at, color });
+const cyl = (r: number, h: number, at: [number, number, number], color: string, r2?: number, seg?: number): Part => ({ kind: "cyl", r, h, at, color, r2, seg });
+
+/** Four legs inset from the corners. */
+function legs(w: number, d: number, h: number, color: string, r = 0.025): Part[] {
+  const ix = w / 2 - 0.06;
+  const iz = d / 2 - 0.06;
+  return [
+    [-ix, -iz],
+    [ix, -iz],
+    [-ix, iz],
+    [ix, iz],
+  ].map(([x, z]) => cyl(r, h, [x!, h / 2, z!], color));
+}
+
+function table(h: number, top: string, leg: string) {
+  return (w: number, d: number): Part[] => [box([w, 0.04, d], [0, h - 0.02, 0], top), ...legs(w, d, h - 0.04, leg)];
+}
+
+function cabinet(h: number, color: string, topColor?: string) {
+  return (w: number, d: number): Part[] => [
+    box([w, h, d], [0, h / 2, 0], color),
+    ...(topColor ? [box([w + 0.02, 0.04, d + 0.02], [0, h + 0.02, 0], topColor)] : []),
+  ];
+}
+
+function bed(w: number, d: number): Part[] {
+  const pillowW = w > 1.2 ? w / 2 - 0.12 : w - 0.2;
+  const pillows = w > 1.2 ? [-w / 4, w / 4] : [0];
+  return [
+    box([w, 0.28, d], [0, 0.14, 0], C.darkWood),
+    box([w - 0.06, 0.2, d - 0.1], [0, 0.38, 0.03], C.white),
+    box([w - 0.02, 0.07, d * 0.62], [0, 0.5, d * 0.17], C.blanket),
+    ...pillows.map((x) => box([pillowW, 0.1, 0.32], [x, 0.53, -d / 2 + 0.28], C.cream)),
+    box([w, 1.0, 0.08], [0, 0.5, -d / 2 + 0.04], C.darkWood),
+  ];
+}
+
+function sofa(color: string) {
+  return (w: number, d: number): Part[] => {
+    const arm = Math.min(0.2, w * 0.12);
+    return [
+      box([w, 0.42, d], [0, 0.21, 0], color),
+      box([w, 0.45, 0.22], [0, 0.62, -d / 2 + 0.11], color),
+      box([arm, 0.22, d], [-w / 2 + arm / 2, 0.53, 0], color),
+      box([arm, 0.22, d], [w / 2 - arm / 2, 0.53, 0], color),
+      box([w - arm * 2 - 0.04, 0.1, d - 0.3], [0, 0.47, 0.1], C.cream),
+    ];
+  };
+}
+
+function chair(w: number, d: number): Part[] {
+  return [box([w, 0.05, d], [0, 0.45, 0], C.wood), ...legs(w, d, 0.43, C.darkWood, 0.018), box([w, 0.45, 0.05], [0, 0.7, -d / 2 + 0.025], C.wood)];
+}
+
+export const CATALOG: CatalogItem[] = [
+  // Bedroom
+  { type: "bed_queen", label: "Queen bed", group: "Bedroom", w: 1.6, d: 2.1, icon: "bed", markerY: () => 0.7, parts: bed },
+  { type: "bed_king", label: "King bed", group: "Bedroom", w: 2.0, d: 2.1, icon: "bed", markerY: () => 0.7, parts: bed },
+  { type: "bed_single", label: "Twin bed", group: "Bedroom", w: 1.0, d: 2.0, icon: "bed", markerY: () => 0.7, parts: bed },
+  { type: "nightstand", label: "Nightstand", group: "Bedroom", w: 0.5, d: 0.4, icon: "list", markerY: () => 0.7, parts: cabinet(0.55, C.wood) },
+  { type: "dresser", label: "Dresser", group: "Bedroom", w: 1.2, d: 0.5, icon: "list", markerY: () => 1.0, parts: cabinet(0.85, C.wood) },
+  { type: "wardrobe", label: "Wardrobe", group: "Bedroom", w: 1.2, d: 0.6, icon: "list", markerY: () => 2.0, parts: cabinet(2.0, C.lightWood) },
+  // Living
+  { type: "sofa", label: "Sofa", group: "Living", w: 2.1, d: 0.92, icon: "sofa", markerY: () => 0.8, parts: sofa(C.fabric) },
+  { type: "sectional", label: "Big sofa", group: "Living", w: 2.8, d: 1.0, icon: "sofa", markerY: () => 0.8, parts: sofa(C.grey) },
+  { type: "armchair", label: "Armchair", group: "Living", w: 0.9, d: 0.9, icon: "sofa", markerY: () => 0.8, parts: sofa(C.fabric) },
+  { type: "coffee_table", label: "Coffee table", group: "Living", w: 1.1, d: 0.6, icon: "list", markerY: () => 0.5, parts: table(0.42, C.lightWood, C.darkWood) },
+  { type: "tv", label: "TV + stand", group: "Living", w: 1.6, d: 0.42, icon: "tv", markerY: () => 1.3, parts: (w, d) => [box([w, 0.5, d], [0, 0.25, 0], C.black), box([w * 0.85, 0.62, 0.05], [0, 0.85, -d / 2 + 0.12], "#1a1c22"), box([0.3, 0.05, 0.2], [0, 0.52, -d / 2 + 0.12], C.black)] },
+  { type: "bookshelf", label: "Bookshelf", group: "Living", w: 0.9, d: 0.35, icon: "list", markerY: () => 1.9, parts: (w, d) => [box([w, 1.8, d], [0, 0.9, 0], C.wood), ...[0.4, 0.8, 1.2, 1.6].map((y) => box([w - 0.06, 0.25, 0.02], [0, y - 0.12, d / 2 - 0.01], C.terracotta))] },
+  { type: "rug", label: "Rug", group: "Living", w: 2.0, d: 1.4, icon: "menu", markerY: () => 0.1, parts: (w, d) => [box([w, 0.012, d], [0, 0.006, 0], "#b6a48e")] },
+  // Dining & office
+  { type: "dining_table", label: "Dining table", group: "Dining & office", w: 1.6, d: 0.9, icon: "fork", markerY: () => 0.9, parts: table(0.75, C.wood, C.darkWood) },
+  { type: "round_table", label: "Round table", group: "Dining & office", w: 1.0, d: 1.0, icon: "fork", markerY: () => 0.9, parts: (w, d) => [cyl(Math.min(w, d) / 2, 0.04, [0, 0.73, 0], C.wood, undefined, 32), cyl(0.05, 0.71, [0, 0.355, 0], C.darkWood), cyl(0.25, 0.03, [0, 0.015, 0], C.darkWood, undefined, 24)] },
+  { type: "chair", label: "Chair", group: "Dining & office", w: 0.45, d: 0.48, icon: "list", markerY: () => 0.9, parts: chair },
+  { type: "desk", label: "Desk", group: "Dining & office", w: 1.4, d: 0.7, icon: "desk", markerY: () => 0.9, parts: (w, d) => [...table(0.74, C.cream, C.black)(w, d), box([0.55, 0.32, 0.03], [0, 1.0, -d / 2 + 0.1], "#1a1c22")] },
+  { type: "office_chair", label: "Office chair", group: "Dining & office", w: 0.6, d: 0.6, icon: "list", markerY: () => 0.9, parts: (w, d) => [cyl(0.3, 0.04, [0, 0.06, 0], C.black, undefined, 5), cyl(0.03, 0.4, [0, 0.26, 0], C.metal), box([w * 0.8, 0.08, d * 0.8], [0, 0.5, 0], C.black), box([w * 0.8, 0.55, 0.06], [0, 0.82, -d * 0.36], C.black)] },
+  // Kitchen
+  { type: "counter", label: "Counter", group: "Kitchen", w: 2.0, d: 0.62, icon: "fork", markerY: () => 1.0, parts: cabinet(0.88, C.white, "#3d3f44") },
+  { type: "island", label: "Island", group: "Kitchen", w: 1.8, d: 0.9, icon: "fork", markerY: () => 1.0, parts: cabinet(0.88, C.lightWood, "#e6e3dc") },
+  { type: "fridge", label: "Fridge", group: "Kitchen", w: 0.85, d: 0.72, icon: "fork", markerY: () => 1.9, parts: (w, d) => [box([w, 1.8, d], [0, 0.9, 0], "#d7dadf"), box([0.03, 0.5, 0.03], [w / 2 - 0.08, 1.2, d / 2 + 0.015], C.metal)] },
+  { type: "stove", label: "Stove", group: "Kitchen", w: 0.76, d: 0.65, icon: "flame", markerY: () => 1.0, parts: (w, d) => [box([w, 0.9, d], [0, 0.45, 0], "#cfd2d6"), box([w, 0.02, d], [0, 0.91, 0], C.black)] },
+  { type: "bar_stool", label: "Bar stool", group: "Kitchen", w: 0.4, d: 0.4, icon: "list", markerY: () => 0.9, parts: () => [cyl(0.19, 0.06, [0, 0.72, 0], C.darkWood, undefined, 20), cyl(0.025, 0.7, [0, 0.35, 0], C.metal), cyl(0.18, 0.02, [0, 0.01, 0], C.metal, undefined, 20)] },
+  // Bathroom
+  { type: "toilet", label: "Toilet", group: "Bathroom", w: 0.4, d: 0.7, icon: "bath", markerY: () => 0.9, parts: (w, d) => [box([w, 0.4, d * 0.55], [0, 0.2, d * 0.15], C.white), box([w, 0.38, 0.2], [0, 0.6, -d / 2 + 0.1], C.white)] },
+  { type: "bathtub", label: "Bathtub", group: "Bathroom", w: 0.8, d: 1.7, icon: "bath", markerY: () => 0.7, parts: (w, d) => [box([w, 0.55, d], [0, 0.275, 0], C.white), box([w - 0.12, 0.02, d - 0.12], [0, 0.56, 0], C.water)] },
+  { type: "shower", label: "Shower", group: "Bathroom", w: 0.9, d: 0.9, icon: "drop", markerY: () => 2.0, parts: (w, d) => [box([w, 0.06, d], [0, 0.03, 0], C.white), box([w, 1.9, 0.02], [0, 0.95, d / 2], "#cfe6f2")] },
+  { type: "vanity", label: "Sink", group: "Bathroom", w: 0.9, d: 0.5, icon: "drop", markerY: () => 1.0, parts: cabinet(0.85, C.lightWood, C.white) },
+  { type: "washer", label: "Washer / dryer", group: "Bathroom", w: 0.65, d: 0.65, icon: "plug", markerY: () => 1.0, parts: (w, d) => [box([w, 0.88, d], [0, 0.44, 0], C.white), cyl(0.18, 0.02, [0, 0.5, d / 2], "#9fb6c8", undefined, 24)] },
+  // Lights & devices
+  { type: "floor_lamp", label: "Floor lamp", group: "Lights & devices", w: 0.4, d: 0.4, icon: "bulb", light: true, markerY: () => 1.45, parts: () => [cyl(0.16, 0.03, [0, 0.015, 0], C.black, undefined, 20), cyl(0.015, 1.4, [0, 0.72, 0], C.black), cyl(0.12, 0.3, [0, 1.5, 0], C.shade, 0.2, 20)] },
+  { type: "table_lamp", label: "Table lamp", group: "Lights & devices", w: 0.4, d: 0.4, icon: "bulb", light: true, markerY: () => 0.95, parts: (w, d) => [...cabinet(0.55, C.wood)(w, d), cyl(0.06, 0.2, [0, 0.65, 0], C.cream, 0.08, 16), cyl(0.09, 0.2, [0, 0.85, 0], C.shade, 0.15, 20)] },
+  { type: "ceiling_light", label: "Ceiling light", group: "Lights & devices", w: 0.5, d: 0.5, icon: "bulb", light: true, markerY: (h) => h - 0.15, parts: (w, _d, h) => [cyl(w / 2, 0.08, [0, h - 0.04, 0], C.shade, w / 2 - 0.05, 24)] },
+  { type: "ceiling_fan", label: "Ceiling fan", group: "Lights & devices", w: 1.3, d: 1.3, icon: "fan", markerY: (h) => h - 0.3, parts: (w, _d, h) => [cyl(0.12, 0.15, [0, h - 0.3, 0], C.white, undefined, 16), box([w, 0.02, 0.14], [0, h - 0.35, 0], C.wood), box([0.14, 0.02, w], [0, h - 0.35, 0], C.wood)] },
+  { type: "plug", label: "Smart plug / device", group: "Lights & devices", w: 0.25, d: 0.25, icon: "plug", markerY: () => 0.4, parts: () => [box([0.12, 0.12, 0.06], [0, 0.35, 0], C.white)] },
+  { type: "thermostat", label: "Thermostat", group: "Lights & devices", w: 0.2, d: 0.12, icon: "thermo", markerY: () => 1.45, parts: () => [box([0.12, 0.12, 0.03], [0, 1.45, 0], C.white)] },
+  // Other
+  { type: "plant", label: "Plant", group: "Other", w: 0.45, d: 0.45, icon: "sun", markerY: () => 1.1, parts: (w) => [cyl(w * 0.35, 0.4, [0, 0.2, 0], C.terracotta, w * 0.28, 18), cyl(w * 0.5, 0.7, [0, 0.75, 0], C.green, w * 0.15, 10)] },
+  { type: "car", label: "Car", group: "Other", w: 1.85, d: 4.6, icon: "garage", markerY: () => 1.5, parts: (w, d) => [box([w, 0.75, d], [0, 0.5, 0], "#6d7b8f"), box([w * 0.85, 0.55, d * 0.5], [0, 1.1, -d * 0.05], "#4a5566")] },
+  { type: "box", label: "Box / cabinet", group: "Other", w: 1.0, d: 0.6, icon: "cube", markerY: () => 1.0, parts: cabinet(0.9, C.grey) },
+];
+
+export const CATALOG_BY_TYPE: Record<string, CatalogItem> = Object.fromEntries(CATALOG.map((c) => [c.type, c]));
+
+export const CATALOG_GROUPS = ["Living", "Bedroom", "Dining & office", "Kitchen", "Bathroom", "Lights & devices", "Other"] as const;
+
+/** Floor finishes for rooms: id → colour. Must match the server's FLOORS list. */
+export const FLOORS: { id: string; label: string; color: string }[] = [
+  { id: "oak", label: "Oak", color: "#c49a6c" },
+  { id: "maple", label: "Maple", color: "#e0c393" },
+  { id: "walnut", label: "Walnut", color: "#6f4e37" },
+  { id: "tile", label: "Light tile", color: "#d9d6cf" },
+  { id: "slate", label: "Dark tile", color: "#5d6470" },
+  { id: "carpet", label: "Carpet", color: "#b7ada0" },
+  { id: "carpet_blue", label: "Blue carpet", color: "#7286a8" },
+  { id: "concrete", label: "Concrete", color: "#a7a9ac" },
+  { id: "grass", label: "Grass", color: "#6e9b4f" },
+];
+export const FLOOR_COLOR: Record<string, string> = Object.fromEntries(FLOORS.map((f) => [f.id, f.color]));

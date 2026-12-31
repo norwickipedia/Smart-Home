@@ -2,7 +2,8 @@ import { Html, OrbitControls, useGLTF } from "@react-three/drei";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Box3, DoubleSide, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Plane, Vector3, type Material } from "three";
-import type { HouseConfig, Vec3 } from "../../api";
+import type { HouseConfig, HousePlan, Vec3 } from "../../api";
+import { buildPlanScene } from "./planScene";
 
 export interface ModelBounds {
   min: Vec3;
@@ -19,28 +20,33 @@ export interface ModelBounds {
  * Marker positions are stored in the model's own coordinates, so rotating the model later
  * doesn't break them.
  */
-export function HouseModel({
-  url,
-  config,
-  cutaway,
-  onBounds,
-  onSurfaceTap,
-  children,
-}: {
-  url: string;
+interface DollhouseProps {
   config: HouseConfig;
   cutaway: number;
   onBounds: (b: ModelBounds) => void;
   onSurfaceTap?: (localPoint: Vec3) => void;
   children?: ReactNode;
-}) {
+}
+
+/** A LiDAR scan (or any .glb) uploaded to the Pi. */
+export function HouseModel({ url, ...rest }: DollhouseProps & { url: string }) {
   const gltf = useGLTF(url);
+  return <DollhouseModel source={gltf.scene} {...rest} />;
+}
+
+/** A house drawn in the home designer. */
+export function PlanHouseModel({ plan, ...rest }: DollhouseProps & { plan: HousePlan }) {
+  const source = useMemo(() => buildPlanScene(plan), [plan]);
+  return <DollhouseModel source={source} {...rest} />;
+}
+
+function DollhouseModel({ source, config, cutaway, onBounds, onSurfaceTap, children }: DollhouseProps & { source: Group }) {
   const invalidate = useThree((s) => s.invalidate);
   const inner = useRef<Group>(null);
   const plane = useMemo(() => new Plane(new Vector3(0, -1, 0), 100), []);
 
   const scene = useMemo(() => {
-    const s = gltf.scene.clone(true);
+    const s = source.clone(true);
     s.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
@@ -58,7 +64,7 @@ export function HouseModel({
       mesh.receiveShadow = true;
     });
     return s;
-  }, [gltf, plane]);
+  }, [source, plane]);
 
   const box = useMemo(() => new Box3().setFromObject(scene), [scene]);
   const center = useMemo(() => box.getCenter(new Vector3()), [box]);

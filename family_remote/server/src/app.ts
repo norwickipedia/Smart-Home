@@ -11,6 +11,7 @@ import type { Watchmode } from "./catalog/watchmode.js";
 import { Favorites } from "./favorites.js";
 import { checkServiceCall, ServiceNotAllowedError, type HomeBackend } from "./home/entities.js";
 import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
+import { PlanError } from "./home/plan.js";
 import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
 import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, type ResolvedApp } from "./tv/apps.js";
 import { planLaunch } from "./tv/deeplink.js";
@@ -224,7 +225,25 @@ export async function buildApp(deps: AppDeps) {
     });
 
     // ----- 3D house -----
-    api.get("/api/house", async () => ({ model: house.modelInfo(), config: house.config() }));
+    api.get("/api/house", async () => ({ model: house.modelInfo(), config: house.config(), plan: house.plan() }));
+
+    // The home designer's drawing (rooms, doors, furniture, linked lights). Admin only.
+    api.put("/api/house/plan", { preHandler: requireAdmin }, async (req, reply) => {
+      try {
+        const plan = house.setPlan(req.body);
+        broadcast({ type: "house" });
+        return { plan };
+      } catch (err) {
+        if (err instanceof PlanError) return reply.code(400).send({ error: err.message });
+        throw err;
+      }
+    });
+
+    api.delete("/api/house/plan", { preHandler: requireAdmin }, async () => {
+      house.clearPlan();
+      broadcast({ type: "house" });
+      return { ok: true };
+    });
 
     api.get("/api/house/model.glb", async (req, reply) => {
       const info = house.modelInfo();

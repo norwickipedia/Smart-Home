@@ -5,6 +5,7 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, simplify, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 import { JsonStore } from "../store.js";
+import { EMPTY_PLAN, type HousePlan, validatePlan } from "./plan.js";
 
 export type Vec3 = [number, number, number];
 
@@ -84,11 +85,28 @@ export async function optimizeGlb(input: Buffer): Promise<Buffer> {
 
 export class House {
   private store: JsonStore<HouseConfig>;
+  private planStore: JsonStore<HousePlan>;
   readonly modelPath: string;
 
   constructor(private dataDir: string) {
     this.store = new JsonStore<HouseConfig>(dataDir, "house.json", EMPTY_HOUSE);
+    this.planStore = new JsonStore<HousePlan>(dataDir, "house-plan.json", EMPTY_PLAN);
     this.modelPath = join(dataDir, "house.glb");
+  }
+
+  /** The house drawn in the home designer (empty until someone designs one). */
+  plan(): HousePlan {
+    return { ...EMPTY_PLAN, ...this.planStore.get() };
+  }
+
+  setPlan(input: unknown): HousePlan {
+    const p = validatePlan(input);
+    this.planStore.set(p);
+    return p;
+  }
+
+  clearPlan() {
+    this.planStore.set(EMPTY_PLAN);
   }
 
   config(): HouseConfig {

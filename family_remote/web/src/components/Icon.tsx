@@ -59,6 +59,11 @@ const PATHS: Record<string, string> = {
   trophy: "M8 4h8v5a4 4 0 01-8 0zM8 6H4v1a4 4 0 004 4M16 6h4v1a4 4 0 01-4 4M12 13v4M8 21h8M9 17h6v4H9z",
 };
 
+/** The raw SVG path of an icon, for drawing it inside another SVG (the floor plan). */
+export function iconPath(name: string): string {
+  return PATHS[name] ?? PATHS.info!;
+}
+
 export function Icon({ name, size = 24, className }: { name: string; size?: number; className?: string }) {
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

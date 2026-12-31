@@ -109,6 +109,20 @@ describe("API", () => {
     expect(list[0]).toMatchObject({ id: first.id, title: first.title, addedBy: "Kid" });
   });
 
+  it("saves the home design for admins only", async () => {
+    const family = (await ctx.login("1234")).cookie!;
+    const admin = (await ctx.login("9999")).cookie!;
+    const plan = { version: 1, wallHeight: 2.5, rooms: [{ id: "r1", name: "Den", x: 0, z: 0, w: 4, d: 3, floor: "oak" }], doors: [], items: [] };
+    const put = (cookie: string, payload: object) => ctx.app.inject({ method: "PUT", url: "/api/house/plan", cookies: { fr_session: cookie }, payload });
+    expect((await put(family, plan)).statusCode).toBe(403);
+    expect((await put(admin, { ...plan, rooms: [{ ...plan.rooms[0], w: -1 }] })).statusCode).toBe(400);
+    expect((await put(admin, plan)).statusCode).toBe(200);
+    const got = await ctx.app.inject({ url: "/api/house", cookies: { fr_session: family } });
+    expect(got.json().plan.rooms[0].name).toBe("Den");
+    expect((await ctx.app.inject({ method: "DELETE", url: "/api/house/plan", cookies: { fr_session: admin } })).statusCode).toBe(200);
+    expect((await ctx.app.inject({ url: "/api/house", cookies: { fr_session: family } })).json().plan.rooms).toEqual([]);
+  });
+
   it("guards house setup with the admin PIN", async () => {
     const family = (await ctx.login("1234")).cookie!;
     const admin = (await ctx.login("9999")).cookie!;

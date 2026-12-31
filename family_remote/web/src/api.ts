@@ -61,9 +61,44 @@ export interface HouseConfig {
   cutaway: number | null;
   rotationY: number;
 }
+export interface PlanRoom {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  floor: string;
+}
+export interface PlanDoor {
+  id: string;
+  x: number;
+  z: number;
+  w: number;
+  axis: "x" | "z";
+}
+export interface PlanItem {
+  id: string;
+  type: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  rot: number;
+  entity_id: string | null;
+}
+/** A house drawn in the home designer. Meters; x right, z toward the viewer. */
+export interface HousePlan {
+  version: 1;
+  wallHeight: number;
+  rooms: PlanRoom[];
+  doors: PlanDoor[];
+  items: PlanItem[];
+}
 export interface HouseInfo {
   model: { present: boolean; bytes: number; updatedAt: string | null };
   config: HouseConfig;
+  plan: HousePlan;
 }
 
 export class ApiError extends Error {

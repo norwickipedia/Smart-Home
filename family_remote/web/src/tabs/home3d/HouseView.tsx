@@ -9,7 +9,9 @@ import { isDevice } from "../../devices";
 import { Sheet } from "../../components/Sheet";
 import { toast, useStore } from "../../store";
 import { DeviceMarker } from "./DeviceMarker";
-import { DollhouseControls, HouseModel, Lighting, type ModelBounds } from "./HouseScene";
+import { Designer } from "./Designer";
+import { DollhouseControls, HouseModel, Lighting, PlanHouseModel, type ModelBounds } from "./HouseScene";
+import { itemMarkerPosition } from "./planScene";
 
 const MAX_POINT_LIGHTS = 6; // keep iPhones cool
 
@@ -26,6 +28,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
   const [dirty, setDirty] = useState(false);
   const [unlock, setUnlock] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [designing, setDesigning] = useState(false);
   const controls = useRef<any>(null);
 
   const load = useCallback(async () => {
@@ -42,9 +45,14 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
   // Default cut: walls at ~1.6 m like a dollhouse; never above the model.
   const cut = cutaway ?? config?.cutaway ?? (bounds ? Math.min(bounds.height * 0.75, 1.6) : 1.6);
 
+  const plan = info?.plan;
+  const hasPlan = Boolean(plan && plan.rooms.length > 0);
+
   const markers = useMemo(() => {
     if (!config || !bounds) return [];
-    return config.markers
+    // A designed house: lights and devices come from the furniture they're linked to.
+    const base = hasPlan && plan ? plan.items.filter((i) => i.entity_id).map((i) => ({ entity_id: i.entity_id!, position: itemMarkerPosition(plan, i) })) : config.markers;
+    return base
       .filter((m) => entities[m.entity_id])
       // Devices more than ~a storey above the cut are on an upper floor: hide them.
       .filter((m) => m.position[1] - bounds.min[1] <= cut + 1.5)
@@ -54,7 +62,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
         const position: Vec3 = [m.position[0], Math.min(m.position[1], maxY), m.position[2]];
         return { ...m, position, entity: entities[m.entity_id]! };
       });
-  }, [config, entities, bounds, cut]);
+  }, [config, entities, bounds, cut, hasPlan, plan]);
 
   const lit = useMemo(() => new Set(markers.filter((m) => m.entity.domain === "light" && m.entity.state === "on").slice(0, MAX_POINT_LIGHTS).map((m) => m.entity_id)), [markers]);
 
@@ -67,8 +75,24 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
 
   if (!info || !config) return <div className="house-loading">Loading…</div>;
 
-  if (!info.model.present) {
-    return <NoModel admin={session.admin} needsUnlock={!session.admin} onUnlock={() => setUnlock(true)} onUploaded={load} unlockSheet={<UnlockSheet open={unlock} onClose={() => setUnlock(false)} onDone={onSessionChange} />} />;
+  const designer = designing && (
+    <Designer
+      initial={info.plan}
+      onClose={() => setDesigning(false)}
+      onSaved={(p) => {
+        setInfo({ ...info, plan: p });
+        setBounds(null);
+      }}
+    />
+  );
+
+  if (!hasPlan && !info.model.present) {
+    return (
+      <>
+        <NoModel admin={session.admin} needsUnlock={!session.admin} onUnlock={() => setUnlock(true)} onDesign={() => setDesigning(true)} onUploaded={load} unlockSheet={<UnlockSheet open={unlock} onClose={() => setUnlock(false)} onDone={onSessionChange} />} />
+        {designer}
+      </>
+    );
   }
 
   const update = (c: HouseConfig) => {
@@ -118,8 +142,8 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
           <color attach="background" args={["#11141b"]} />
           <Lighting />
           <Suspense fallback={null}>
-            <HouseModel url={modelUrl} config={config} cutaway={cut} onBounds={onBounds} onSurfaceTap={editing && placing ? placeAt : undefined}>
-              {markers.map((m) => (
+            {(() => {
+              const pins = markers.map((m) => (
                 <DeviceMarker
                   key={m.entity_id}
                   entity={m.entity}
@@ -131,8 +155,17 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
                   onSelect={(id) => setSelected((s) => (s === id ? null : id))}
                   onConfirm={setConfirmId}
                 />
-              ))}
-            </HouseModel>
+              ));
+              return hasPlan && plan ? (
+                <PlanHouseModel plan={plan} config={config} cutaway={cut} onBounds={onBounds}>
+                  {pins}
+                </PlanHouseModel>
+              ) : (
+                <HouseModel url={modelUrl} config={config} cutaway={cut} onBounds={onBounds} onSurfaceTap={editing && placing ? placeAt : undefined}>
+                  {pins}
+                </HouseModel>
+              );
+            })()}
           </Suspense>
           <DollhouseControls bounds={bounds} saved={config.camera} controlsRef={controls} />
         </Canvas>
@@ -144,10 +177,19 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
           <span>Walls</span>
           <input type="range" min={0.3} max={Math.max(bounds?.height ?? 3, 0.5)} step={0.05} value={cut} onChange={(e) => setCutaway(Number(e.target.value))} aria-label="Wall cut-away height" />
         </label>
-        {session.admin ? (
-          <button className={`chip ${editing ? "active" : ""}`} onClick={() => { setEditing(!editing); setPlacing(null); setSelected(null); }}>
-            <Icon name="edit" size={16} /> {editing ? "Done" : "Edit"}
+        {session.admin && hasPlan ? (
+          <button className="chip" onClick={() => setDesigning(true)}>
+            <Icon name="edit" size={16} /> Design
           </button>
+        ) : session.admin ? (
+          <>
+            <button className="chip" onClick={() => setDesigning(true)} title="Draw your house instead of using a scan">
+              <Icon name="home" size={16} /> Design
+            </button>
+            <button className={`chip ${editing ? "active" : ""}`} onClick={() => { setEditing(!editing); setPlacing(null); setSelected(null); }}>
+              <Icon name="edit" size={16} /> {editing ? "Done" : "Edit"}
+            </button>
+          </>
         ) : (
           <button className="chip" onClick={() => setUnlock(true)} aria-label="Unlock setup">
             <Icon name="lock" size={16} />
@@ -155,7 +197,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
         )}
       </div>
 
-      {editing && (
+      {editing && !hasPlan && (
         <div className="edit-panel">
           {selected ? (
             <div className="row gap wrap">
@@ -189,23 +231,29 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
       )}
       <UnlockSheet open={unlock} onClose={() => setUnlock(false)} onDone={onSessionChange} />
       {confirmId && entities[confirmId] && <ConfirmSheet entity={entities[confirmId]!} open onClose={() => setConfirmId(null)} />}
+      {designer}
     </div>
   );
 }
 
-function NoModel({ admin, needsUnlock, onUnlock, onUploaded, unlockSheet }: { admin: boolean; needsUnlock: boolean; onUnlock: () => void; onUploaded: () => void; unlockSheet: React.ReactNode }) {
+function NoModel({ admin, needsUnlock, onUnlock, onDesign, onUploaded, unlockSheet }: { admin: boolean; needsUnlock: boolean; onUnlock: () => void; onDesign: () => void; onUploaded: () => void; unlockSheet: React.ReactNode }) {
   return (
     <div className="no-model">
       <div className="no-model-art">🏡</div>
       <h2>Make your 3D house</h2>
       <ol>
-        <li>On a LiDAR iPhone (Pro models), scan each room with a 3D room-scanning app.</li>
-        <li>Export the scan as <b>GLB</b> (if the app only offers USDZ, convert it to GLB first).</li>
-        <li>Upload it here, then tap <b>Edit</b> to drop each light onto its spot.</li>
+        <li>
+          Open the <b>home designer</b> (easiest on a computer): draw your rooms, add doors, and place beds, sofas, tables and lamps.
+        </li>
+        <li>Link each lamp to its Home Assistant plug or light, so it glows and can be tapped here.</li>
+        <li>Have a LiDAR scan instead? Upload it as a .glb file.</li>
       </ol>
       {admin ? (
         <div className="row gap wrap" style={{ justifyContent: "center" }}>
-          <UploadButton label="Upload house (.glb)" primary onUploaded={onUploaded} />
+          <button className="btn primary" onClick={onDesign}>
+            <Icon name="home" size={18} /> Design your house
+          </button>
+          <UploadButton label="Upload scan (.glb)" big onUploaded={onUploaded} />
           <button
             className="btn"
             onClick={() =>
@@ -226,7 +274,7 @@ function NoModel({ admin, needsUnlock, onUnlock, onUploaded, unlockSheet }: { ad
   );
 }
 
-function UploadButton({ label, primary, onUploaded }: { label: string; primary?: boolean; onUploaded: () => void }) {
+function UploadButton({ label, primary, big, onUploaded }: { label: string; primary?: boolean; big?: boolean; onUploaded: () => void }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const upload = async (file: File) => {
@@ -246,7 +294,7 @@ function UploadButton({ label, primary, onUploaded }: { label: string; primary?:
   };
   return (
     <>
-      <button className={primary ? "btn primary" : "chip"} disabled={busy} onClick={() => input.current?.click()}>
+      <button className={primary ? "btn primary" : big ? "btn" : "chip"} disabled={busy} onClick={() => input.current?.click()}>
         <Icon name="upload" size={16} /> {busy ? "Optimizing…" : label}
       </button>
       <input ref={input} type="file" accept=".glb,model/gltf-binary" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
