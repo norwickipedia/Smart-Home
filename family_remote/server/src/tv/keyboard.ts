@@ -12,6 +12,11 @@ export interface KeyboardLayout {
   start: string;
   /** Pause between key presses; apps need time to move the highlight. */
   delayMs: number;
+  /**
+   * Wide keys remember where you came from: Up from the space bar returns to the key you pressed
+   * Down from (Hulu). Without this, Up/Down from a wide key goes to the key under its middle (Disney+).
+   */
+  remember?: boolean;
 }
 
 export const MAX_TYPED = 30;
@@ -30,7 +35,7 @@ export function normalizeForLayout(layout: KeyboardLayout, text: string): string
   const keys = new Set(layout.rows.join(""));
   let out = "";
   for (const ch of text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")) {
-    if (ch === "<") continue; // marks keys we never press
+    if (ch === "<" || ch === ">") continue; // mark keys we never press
     if (ch === " " ? keys.has("_") : keys.has(ch)) out += ch === " " ? "_" : ch;
   }
   return out.replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, MAX_TYPED);
@@ -72,53 +77,74 @@ export function planKeystrokes(layout: KeyboardLayout, text: string): string[] {
     }
     return null;
   };
-  // Where each arrow press goes from a key: sideways = next key in the row (no wrap);
-  // up/down = the key under this one's middle in the next row.
-  const move = (r: number, k: number, dir: string): [number, number] | null => {
-    if (dir === "KEY_LEFT") return k > 0 ? [r, k - 1] : null;
-    if (dir === "KEY_RIGHT") return k < grid[r]!.length - 1 ? [r, k + 1] : null;
+  // Position = row, key in that row, and (for keyboards that remember) the column we entered a
+  // wide key from, or -1.
+  type Pos = [number, number, number];
+  const isWide = (r: number, k: number) => grid[r]![k]!.start !== grid[r]![k]!.end;
+  // Where each arrow press goes: sideways = next key in the row (no wrap); up/down = the key under
+  // this one's middle, or, leaving a wide key on a keyboard that remembers, the column we came from.
+  // `strict`: on a remembering keyboard, don't leave a wide key up/down unless we know the column
+  // we entered it from (where it goes otherwise is a guess). Used first; relaxed only if needed.
+  const move = ([r, k, mem]: Pos, dir: string, strict: boolean): Pos | null => {
+    if (dir === "KEY_LEFT") return k > 0 ? [r, k - 1, -1] : null;
+    if (dir === "KEY_RIGHT") return k < grid[r]!.length - 1 ? [r, k + 1, -1] : null;
     const nr = dir === "KEY_UP" ? r - 1 : r + 1;
     if (nr < 0 || nr >= grid.length) return null;
-    return [nr, keyAt(grid[nr]!, anchor(grid[r]![k]!))];
+    if (strict && layout.remember && isWide(r, k) && mem < 0) return null;
+    const col = layout.remember && mem >= 0 ? mem : anchor(grid[r]![k]!);
+    const nk = keyAt(grid[nr]!, col);
+    return [nr, nk, layout.remember && isWide(nr, nk) ? col : -1];
   };
-  // Shortest press sequence between two keys (a tiny breadth-first search).
-  const path = (from: [number, number], to: [number, number]): string[] => {
-    const id = ([r, k]: [number, number]) => `${r},${k}`;
-    const prev = new Map<string, { at: [number, number]; dir: string } | null>([[id(from), null]]);
-    const queue: [number, number][] = [from];
+  // Shortest press sequence to a key (a tiny breadth-first search). Returns the presses and where we end.
+  const path = (from: Pos, to: [number, number]) => search(from, to, true) ?? search(from, to, false) ?? { presses: [], end: from };
+  const search = (from: Pos, to: [number, number], strict: boolean): { presses: string[]; end: Pos } | null => {
+    const id = (p: Pos) => p.join(",");
+    const prev = new Map<string, { at: Pos; dir: string } | null>([[id(from), null]]);
+    const queue: Pos[] = [from];
+    let end: Pos | null = null;
     while (queue.length) {
       const at = queue.shift()!;
-      if (at[0] === to[0] && at[1] === to[1]) break;
+      if (at[0] === to[0] && at[1] === to[1]) {
+        end = at;
+        break;
+      }
       // Down/sideways before Up: among equally short routes, prefer ones that stay in the letter grid.
       for (const dir of ["KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_UP"]) {
-        const next = move(at[0], at[1], dir);
+        const next = move(at, dir, strict);
         if (next && !prev.has(id(next))) {
           prev.set(id(next), { at, dir });
           queue.push(next);
         }
       }
     }
+    if (!end) return null;
     const presses: string[] = [];
-    for (let step = prev.get(id(to)); step; step = prev.get(id(step.at))) presses.unshift(step.dir);
-    return presses;
+    for (let step = prev.get(id(end)); step; step = prev.get(id(step.at))) presses.unshift(step.dir);
+    return { presses, end };
   };
 
   const out: string[] = [];
-  let at: [number, number] = findKey(layout.start) ?? [0, 0];
+  const s = findKey(layout.start) ?? [0, 0];
+  let at: Pos = [s[0], s[1], -1];
   for (const ch of normalizeForLayout(layout, text)) {
     const target = findKey(ch);
     if (!target) continue;
-    out.push(...path(at, target), "KEY_ENTER");
-    at = target;
+    const { presses, end } = path(at, target);
+    out.push(...presses, "KEY_ENTER");
+    at = end;
   }
   return out;
 }
 
 /**
- * Keyboards we know, so nobody has to set them up. "<" marks keys we never press (Back/Delete).
+ * Keyboards we know, so nobody has to set them up. "<" and ">" mark keys we never press
+ * (Back, Delete, symbols).
  * Disney+: Back over a–c and Space over d–f sit above the letters; the highlight starts on Space.
  */
 export const BUILT_IN_KEYBOARDS: Record<string, KeyboardLayout> = {
+  // Hulu: starts on A. Bottom row: symbols key under 5, space bar under 6–9, backspace under 0.
+  // Up from the space bar returns to whichever of 6–9 you came down from.
+  hulu: { rows: ["abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890", "<____>"], start: "a", delayMs: 400, remember: true },
   disney: { rows: ["<<<___", "abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890"], start: "_", delayMs: 400 },
 };
 

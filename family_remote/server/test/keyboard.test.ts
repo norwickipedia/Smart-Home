@@ -52,4 +52,25 @@ describe("on-screen keyboard typing", () => {
       expect(keys.filter((k) => k === D)).toHaveLength(6); // space bar → e → … → bottom row
     });
   });
+
+  describe("Hulu keyboard (as described from the real TV)", () => {
+    const hulu = BUILT_IN_KEYBOARDS.hulu!;
+    const U = "KEY_UP", D = "KEY_DOWN", L = "KEY_LEFT", R = "KEY_RIGHT", OK = "KEY_ENTER";
+
+    it("starts on A", () => {
+      expect(planKeystrokes(hulu, "a")).toEqual([OK]);
+      expect(planKeystrokes(hulu, "b")).toEqual([R, OK]);
+    });
+    it("Down from 6–9 goes to the space bar; Up returns to the number you came from", () => {
+      // "8 8": a → 8 is Down ×5, Right ×3; space: Down; back to 8: Up (remembered), OK.
+      expect(planKeystrokes(hulu, "8 8")).toEqual([D, D, D, D, D, R, R, R, OK, D, OK, U, OK]);
+      // "9 9": the same from 9, not from the middle of the space bar.
+      expect(planKeystrokes(hulu, "9 9")).toEqual([D, D, D, D, D, R, R, R, R, OK, D, OK, U, OK]);
+    });
+    it("never presses the symbols key or backspace", () => {
+      expect(normalizeForLayout(hulu, "<Only Murders> in the Building")).toBe("only_murders_in_the_building");
+      const keys = planKeystrokes(hulu, "only murders in the building");
+      expect(keys.filter((k) => k === OK)).toHaveLength("only murders in the building".length);
+    });
+  });
 });

@@ -164,10 +164,10 @@ describe("API", () => {
     const post = (url: string, payload: object, cookie = family) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: cookie }, payload });
     expect((await post("/api/tv/text", { text: "Bluey", service: "hulu" })).json().mode).toBe("typed");
 
-    ctx.tv.imeOpen = false; // Hulu's own keyboard
-    const no = await post("/api/tv/text", { text: "Bluey", service: "hulu" });
+    ctx.tv.imeOpen = false; // an app with its own keyboard and no layout yet
+    const no = await post("/api/tv/text", { text: "Bluey", service: "netflix" });
     expect(no.statusCode).toBe(409);
-    expect(no.json().error).toMatch(/Hulu uses its own keyboard/);
+    expect(no.json().error).toMatch(/Netflix uses its own keyboard/);
 
     const admin = (await ctx.login("9999")).cookie!;
     const put = await ctx.app.inject({ method: "PUT", url: "/api/tv/keyboards/hulu", cookies: { fr_session: admin }, payload: { rows: ["abcdef", "ghijkl"], start: "a", delayMs: 120 } });

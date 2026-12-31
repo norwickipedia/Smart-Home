@@ -12,7 +12,13 @@ export interface Step {
 }
 
 export const DEFAULT_ROUTINES: Record<string, Step[]> = {
-  hulu: [],
+  // Hulu, after the person picks a profile: Left opens the menu, Up to Search, OK. The keyboard
+  // then starts on A. Spaced out like Disney+ so no press is dropped.
+  hulu: [
+    { key: "KEY_LEFT", waitMs: 300 },
+    { key: "KEY_UP", waitMs: 1200 },
+    { key: "KEY_ENTER", waitMs: 1000 },
+  ],
   prime: [],
   // Run by "Search for …" after the person has picked their profile, so Disney+ is on Home.
   // Five Lefts reach the side menu even if Home's featured row has scrolled to a later show
