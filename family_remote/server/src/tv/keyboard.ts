@@ -142,6 +142,9 @@ export function planKeystrokes(layout: KeyboardLayout, text: string): string[] {
  * Disney+: Back over a–c and Space over d–f sit above the letters; the highlight starts on Space.
  */
 export const BUILT_IN_KEYBOARDS: Record<string, KeyboardLayout> = {
+  // Prime Video: starts on A. Bottom row: space under 5–6, backspace under 7–8, clear under 9–0
+  // (backspace and clear are never pressed). Up from each goes to its left-hand number: 5, 7, 9.
+  prime: { rows: ["abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890", "__<<>>"], start: "a", delayMs: 400 },
   // Hulu: starts on A. Bottom row: symbols key under 5, space bar under 6–9, backspace under 0.
   // Up from the space bar returns to whichever of 6–9 you came down from.
   hulu: { rows: ["abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890", "<____>"], start: "a", delayMs: 400, remember: true },

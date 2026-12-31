@@ -73,4 +73,25 @@ describe("on-screen keyboard typing", () => {
       expect(keys.filter((k) => k === OK)).toHaveLength("only murders in the building".length);
     });
   });
+
+  describe("Prime Video keyboard (as described from the real TV)", () => {
+    const prime = BUILT_IN_KEYBOARDS.prime!;
+    const U = "KEY_UP", D = "KEY_DOWN", R = "KEY_RIGHT", L = "KEY_LEFT", OK = "KEY_ENTER";
+    it("starts on A", () => {
+      expect(planKeystrokes(prime, "a")).toEqual([OK]);
+    });
+    it("Down from 5 or 6 goes to space; Up from space always goes to 5", () => {
+      // "6 6": a → 6 (Down ×5, Right), space (Down), Up lands on 5, Right to 6.
+      expect(planKeystrokes(prime, "6 6")).toEqual([D, D, D, D, D, R, OK, D, OK, U, R, OK]);
+      expect(planKeystrokes(prime, "5 5")).toEqual([D, D, D, D, D, OK, D, OK, U, OK]);
+    });
+    it("never presses backspace or clear, even for a space typed from 9", () => {
+      // From 9, Down goes to Clear; the route to space must not press it.
+      const keys = planKeystrokes(prime, "9 9");
+      expect(keys.filter((k) => k === OK)).toHaveLength(3);
+      // Down ×6 to Space, Right ×2 to Clear, Up to 9 (passing keys is fine; only OK presses),
+      // then Down to Clear, Left ×2 to Space, OK, and back the same way.
+      expect(keys).toEqual([D, D, D, D, D, D, R, R, U, OK, D, L, L, OK, R, R, U, OK]);
+    });
+  });
 });
