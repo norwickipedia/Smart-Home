@@ -110,7 +110,8 @@ No app changes are needed: phones only ever talk to the Pi.
 | TV won't turn on from the app | Check `tv_mac` and *Power On with Mobile*. Some TVs only wake over Ethernet, not Wi-Fi. |
 | A service says "not installed on the TV" | Install that app on the TV, then restart the add-on. |
 | An app button says "The TV didn't open …" | In the app, enter the admin PIN, then **Remote → TV apps**. It lists the apps the TV reports. Put the right ID in `tv_app_ids` (e.g. `hulu=3201601007625`), or copy the `[tv]` lines from the add-on **Log** tab and ask for help. |
-| The TV asks to **Allow** every time it's turned on | On the TV: **Settings → General → External Device Manager → Device Connection Manager → Access Notification → First Time Only**. Family Remote saves the TV's approval and reuses it; the add-on Log says "connecting with the saved approval token". |
+| The TV asks to **Allow** every time it's turned on | Family Remote waits about 20 s after the TV turns on before connecting, because Samsung TVs that are still starting up can forget earlier approvals. Also set **Access Notification → First Time Only** (TV: Settings → General → External Device Manager → Device Connection Manager). The add-on **Log** shows "the TV accepted the saved token" when it works. |
+| Home Assistant also asks to **Allow** | That prompt is from Home Assistant's own **Samsung Smart TV** integration, not Family Remote. If Family Remote covers what you used it for, disable it: Settings → Devices & services → Samsung Smart TV → ⋮ → **Disable**. Otherwise press Allow for it once so it shows up in the TV's Device List. |
 | Shows are all "Sample" titles | Add `tmdb_api_key`. |
 | Sports says it couldn't load the schedule | ESPN's feed is briefly down or changed. Try again later; the rest of the app is unaffected. |
 | 3D house is slow | Re-export the scan with fewer details, or scan one floor at a time. |

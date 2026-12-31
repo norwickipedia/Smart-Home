@@ -67,6 +67,20 @@ export class SamsungTv implements TvBackend {
   /** Once the app has started, how long to let it load (big apps like Hulu take a while) before giving up. */
   startMs = 20000;
   private opening = new Map<string, Promise<OpenResult>>(); // app id -> launch in progress
+  /**
+   * Samsung TVs that are still booting can treat a saved token as unknown and show the Allow prompt
+   * again, so we don't connect until the TV has been on for this long.
+   */
+  bootGraceMs = 20_000;
+  /** After a failed connect, the background loop waits this long before trying again (user taps don't). */
+  backoffMs = 60_000;
+  /** How long one connection attempt may wait for the TV (covers someone pressing Allow). */
+  connectWaitMs = 30_000;
+  handshakeMs = 10_000;
+  retryDelayMs = 2000;
+  private onSince: number | null = null; // when we first saw the TV on (null = off / unknown)
+  private firstPoll = true;
+  private backoffUntil = 0;
 
   constructor(private opts: SamsungOptions) {
     this.tokenStore = new JsonStore(opts.dataDir, "tv-token.json", {});
@@ -76,7 +90,41 @@ export class SamsungTv implements TvBackend {
   }
 
   status(): TvStatus {
-    return { configured: true, power: this.power, pairing: this.pairing, ...this.info, currentService: this.currentService };
+    return { configured: true, power: this.power, pairing: this.pairing, ...this.info, currentService: this.currentService, starting: this.booting() };
+  }
+
+  /** True while the TV has only just turned on and may not recognise saved approvals yet. */
+  booting() {
+    return this.power === "on" && this.onSince !== null && Date.now() - this.onSince < this.bootGraceMs;
+  }
+
+  private sinceOn() {
+    return this.onSince === null ? "TV state unknown" : `${Math.round((Date.now() - this.onSince) / 1000)} s after the TV came on`;
+  }
+
+  /**
+   * Connect for a user action: wait out the boot grace period instead of connecting too early,
+   * retry once if the TV is slow, and turn socket errors into a message people understand.
+   */
+  async ensureConnected() {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.pairing === "paired") return;
+    if (this.booting()) {
+      const wait = this.onSince! + this.bootGraceMs - Date.now();
+      console.log(`[tv] TV is still starting; waiting ${(wait / 1000).toFixed(1)} s before connecting`);
+      await new Promise((r) => setTimeout(r, Math.max(0, wait)));
+    }
+    try {
+      await this.connect();
+    } catch (err) {
+      if ((this.pairing as PairingState) === "denied") throw err;
+      await new Promise((r) => setTimeout(r, this.retryDelayMs));
+      try {
+        await this.connect();
+      } catch (err2) {
+        if ((this.pairing as PairingState) === "denied") throw err2;
+        throw new Error("The TV isn't responding yet — try again in a few seconds.");
+      }
+    }
   }
 
   onStatus(cb: (s: TvStatus) => void) {
@@ -93,7 +141,14 @@ export class SamsungTv implements TvBackend {
     const tick = async () => {
       const before = JSON.stringify(this.status());
       await this.refreshPower();
-      if (this.power === "on" && this.pairing !== "paired" && this.pairing !== "waiting_for_approval" && this.pairing !== "denied") {
+      if (
+        this.power === "on" &&
+        this.pairing !== "paired" &&
+        this.pairing !== "denied" &&
+        !this.connecting &&
+        !this.booting() &&
+        Date.now() >= this.backoffUntil
+      ) {
         this.connect().catch(() => {});
       }
       if (this.power === "on") await this.refreshCurrentApp();
@@ -115,7 +170,16 @@ export class SamsungTv implements TvBackend {
       this.info = { model: body?.device?.modelName, name: body?.device?.name ?? body?.name };
       // 2018+ TVs report PowerState; older ones only answer while on.
       this.power = body?.device?.PowerState === "standby" ? "standby" : "on";
+      if (this.power === "on" && this.onSince === null) {
+        // If the add-on starts while the TV is already on, it has long finished booting.
+        this.onSince = this.firstPoll ? Date.now() - this.bootGraceMs : Date.now();
+        if (!this.firstPoll) console.log(`[tv] TV turned on; waiting ${Math.round(this.bootGraceMs / 1000)} s for it to finish starting before connecting`);
+      }
+      if (this.power !== "on") this.onSince = null;
+      this.firstPoll = false;
     } catch {
+      this.firstPoll = false;
+      this.onSince = null;
       this.power = "off";
       if (this.pairing === "paired") this.pairing = "disconnected";
     }
@@ -146,19 +210,27 @@ export class SamsungTv implements TvBackend {
       const token = this.tokenStore.get().token;
       const url = `${this.wsBase}/api/v2/channels/samsung.remote.control?name=${encodeURIComponent(name)}${token ? `&token=${token}` : ""}`;
       this.pairing = token ? "connecting" : "waiting_for_approval";
-      console.log(token ? "[tv] connecting with the saved approval token" : "[tv] no saved approval yet: the TV will ask to Allow 'Family Remote'");
+      const started = Date.now();
+      console.log(`[tv] connecting ${token ? "with the saved approval token" : "for the first time: the TV will ask to Allow 'Family Remote'"} (${this.sinceOn()})`);
       this.emit();
       // The TV uses a self-signed certificate on its LAN-only port 8002.
-      const ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: 5000 });
+      const ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: this.handshakeMs });
       this.ws = ws;
       const timer = setTimeout(() => {
         ws.terminate();
         finish(new Error("TV did not respond (was the Allow prompt accepted?)"));
-      }, 35_000);
+      }, this.connectWaitMs);
+      let done = false;
       const finish = (err?: Error) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
         this.connecting = undefined;
-        err ? reject(err) : resolve();
+        if (err) {
+          this.backoffUntil = Date.now() + this.backoffMs;
+          console.warn(`[tv] connect failed after ${((Date.now() - started) / 1000).toFixed(1)} s: ${err.message}`);
+          reject(err);
+        } else resolve();
       };
       ws.on("message", (raw) => {
         let m: any;
@@ -169,19 +241,31 @@ export class SamsungTv implements TvBackend {
         }
         if (m.event === "ms.channel.connect") {
           const newToken = m.data?.token ? String(m.data.token) : null;
+          const secs = ((Date.now() - started) / 1000).toFixed(1);
+          // A quick answer means no prompt was shown; a slow one means someone pressed Allow.
+          const prompted = Date.now() - started > 4000;
           if (newToken && newToken !== token) {
             this.tokenStore.set({ token: newToken });
-            console.log("[tv] approved; saved the TV's token so it won't ask again");
+            console.log(
+              token
+                ? `[tv] the TV ${prompted ? "did NOT accept the saved token (it asked to Allow)" : "accepted and replaced the saved token"}; saved the new one (${secs} s)`
+                : `[tv] approved; saved the TV's token so it won't ask again (${secs} s)`,
+            );
+          } else if (token) {
+            console.log(`[tv] the TV accepted the saved token${prompted ? " after a delay" : " without asking"} (${secs} s, ${this.sinceOn()})`);
           }
+          this.backoffUntil = 0;
           this.pairing = "paired";
           this.power = "on";
           this.emit();
           finish();
         } else if (m.event === "ms.channel.unauthorized") {
+          console.warn("[tv] the TV refused the connection (ms.channel.unauthorized)");
           this.pairing = "denied";
           this.emit();
           finish(new Error("The TV denied access. Allow 'Family Remote' under Device Connection Manager → Device List."));
         } else if (m.event === "ms.channel.timeOut") {
+          console.warn("[tv] the TV's Allow prompt timed out (ms.channel.timeOut)");
           this.pairing = "disconnected";
           this.emit();
           finish(new Error("Pairing timed out on the TV"));
@@ -218,7 +302,7 @@ export class SamsungTv implements TvBackend {
   }
 
   private async sendRaw(payload: object) {
-    await this.connect();
+    await this.ensureConnected();
     this.ws!.send(JSON.stringify(payload));
   }
 
@@ -290,7 +374,7 @@ export class SamsungTv implements TvBackend {
 
   private async doOpenApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult> {
     const t0 = Date.now();
-    await this.connect();
+    await this.ensureConnected();
     const tConnected = Date.now();
     const other: ActionType = preferred === "DEEP_LINK" ? "NATIVE_LAUNCH" : "DEEP_LINK";
     let steps: { name: string; run: () => Promise<void> }[] = [
@@ -335,7 +419,7 @@ export class SamsungTv implements TvBackend {
 
   async installedApps(): Promise<InstalledApp[] | null> {
     try {
-      await this.connect();
+      await this.ensureConnected();
     } catch {
       return this.appsCache;
     }

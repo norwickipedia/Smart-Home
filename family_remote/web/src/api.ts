@@ -17,6 +17,7 @@ export interface TvStatus {
   model?: string;
   name?: string;
   currentService?: string | null;
+  starting?: boolean;
 }
 export interface Service {
   id: string;

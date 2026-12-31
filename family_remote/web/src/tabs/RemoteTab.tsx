@@ -149,6 +149,7 @@ function tvStateText(tv: TvStatus | null) {
 function PairingBanner({ tv }: { tv: TvStatus | null }) {
   if (!tv?.configured) return null;
   const retry = (reset: boolean) => api.post(`/api/tv/pair${reset ? "?reset=1" : ""}`).catch((e) => toast(e.message, "error"));
+  if (tv.starting) return <p className="banner info">📺 The TV is starting up. Buttons will work in a few seconds.</p>;
   if (tv.pairing === "waiting_for_approval")
     return <p className="banner info">📺 Look at the TV and choose <b>Allow</b> for “Family Remote”.</p>;
   if (tv.pairing === "denied")

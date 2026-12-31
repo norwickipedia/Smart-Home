@@ -9,6 +9,8 @@ export interface TvStatus {
   model?: string;
   name?: string;
   currentService?: string | null;
+  /** The TV just turned on; commands wait a few seconds so it doesn't re-ask for permission. */
+  starting?: boolean;
 }
 
 export type ActionType = "DEEP_LINK" | "NATIVE_LAUNCH";
