@@ -5,7 +5,8 @@
  */
 
 export type Part =
-  | { kind: "box"; size: [number, number, number]; at: [number, number, number]; color: string }
+  /** tilt: turn about the left-right axis, in radians (positive lowers the front end). */
+  | { kind: "box"; size: [number, number, number]; at: [number, number, number]; color: string; tilt?: number }
   | { kind: "cyl"; r: number; r2?: number; h: number; at: [number, number, number]; color: string; seg?: number };
 
 export interface CatalogItem {
@@ -186,6 +187,53 @@ export const CATALOG: CatalogItem[] = [
       const rise = (h + 0.2) / steps;
       const run = d / steps;
       return Array.from({ length: steps }, (_, i) => box([w, rise * (i + 1), run], [0, (rise * (i + 1)) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood));
+    },
+  },
+  {
+    type: "railing",
+    label: "Railing",
+    group: "Other",
+    w: 1.5,
+    d: 0.08,
+    icon: "menu",
+    markerY: () => 0.9,
+    // A straight section: posts at the ends, a handrail on top and slim balusters between.
+    parts: (w) => {
+      const parts: Part[] = [box([w, 0.05, 0.07], [0, 0.93, 0], C.wood), box([w, 0.04, 0.04], [0, 0.08, 0], C.white)];
+      for (const x of [-w / 2 + 0.03, w / 2 - 0.03]) parts.push(box([0.07, 0.95, 0.07], [x, 0.475, 0], C.white));
+      const n = Math.min(60, Math.max(1, Math.round(w / 0.12)));
+      for (let i = 1; i < n; i++) parts.push(cyl(0.012, 0.82, [-w / 2 + (w * i) / n, 0.49, 0], C.white, undefined, 8));
+      return parts;
+    },
+  },
+  {
+    type: "stair_railing",
+    label: "Stair railing",
+    group: "Other",
+    w: 0.08,
+    d: 3.6,
+    icon: "up",
+    markerY: (h) => h / 2 + 0.9,
+    // Slopes up toward the back exactly like "Stairs (going up)" of the same depth, so it can sit beside them.
+    parts: (_w, d, h) => {
+      const steps = 15;
+      const rise = (h + 0.2) / steps;
+      const run = d / steps;
+      const slope = rise / run;
+      const stepTop = (z: number) => rise * (steps / 2 + 0.5) - z * slope; // height of the step nosing line at z
+      const railUp = 0.9;
+      const zBottom = d / 2 - run / 2;
+      const zTop = -d / 2 + run / 2;
+      const len = (zBottom - zTop) * Math.sqrt(1 + slope * slope);
+      const parts: Part[] = [{ kind: "box", size: [0.06, 0.05, len], at: [0, stepTop(0) + railUp, 0], color: C.wood, tilt: Math.atan(slope) }];
+      for (let i = 0; i < steps; i++) {
+        const z = d / 2 - run * (i + 0.5);
+        const y0 = rise * (i + 1);
+        const y1 = stepTop(z) + railUp;
+        const end = i === 0 || i === steps - 1;
+        parts.push(end ? box([0.08, y1 - y0 + 0.05, 0.08], [0, y0 + (y1 - y0 + 0.05) / 2, z], C.white) : cyl(0.013, y1 - y0, [0, y0 + (y1 - y0) / 2, z], C.white, undefined, 8));
+      }
+      return parts;
     },
   },
   { type: "plant", label: "Plant", group: "Other", w: 0.45, d: 0.45, icon: "sun", markerY: () => 1.1, parts: (w) => [cyl(w * 0.35, 0.4, [0, 0.2, 0], C.terracotta, w * 0.28, 18), cyl(w * 0.5, 0.7, [0, 0.75, 0], C.green, w * 0.15, 10)] },

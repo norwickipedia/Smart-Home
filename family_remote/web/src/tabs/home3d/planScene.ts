@@ -242,6 +242,7 @@ function addPart(parent: Group, p: Part, mat: (c: string, r?: number) => MeshSta
   const geo = p.kind === "box" ? new BoxGeometry(...p.size) : new CylinderGeometry(p.r, p.r2 ?? p.r, p.h, p.seg ?? 14);
   const mesh = new Mesh(geo, mat(p.color, 0.7));
   mesh.position.set(...p.at);
+  if (p.kind === "box" && p.tilt) mesh.rotation.x = p.tilt;
   parent.add(mesh);
 }
 
