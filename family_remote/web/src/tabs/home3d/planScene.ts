@@ -1,4 +1,4 @@
-import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Material, type Texture } from "three";
+import { BoxGeometry, ShapeGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Material, type Texture } from "three";
 import type { HousePlan, PlanDoor, PlanItem } from "../../api";
 import { CATALOG_BY_TYPE, FLOOR_BY_ID, type Part } from "./catalog";
 import { floorTexture } from "./floorPatterns";
@@ -267,12 +267,41 @@ export function buildPlanScene(plan: HousePlan): Group {
     if (!plusOut && !minusOut) return slab(a, b, y0, y1, wallColor);
     // Outside walls that reach the ceiling carry on up past the floor slab, so the siding has no gap
     // between storeys (or under the roof).
-    const mesh = slab(a, b, y0, y1 >= h - 1e-6 ? h + SLAB : y1, wallColor);
+    // (Stopping 1 cm under the floor above, so the wall's top never flickers through that floor.)
+    const mesh = slab(a, b, y0, y1 >= h - 1e-6 ? h + SLAB - 0.01 : y1, wallColor);
     metricUVs(mesh.geometry, 1.2);
     const inside = mat(wallColor);
     // Box faces: +x, -x, +y, -y, +z (left of a→b), -z (right of a→b).
     (mesh as Mesh).material = [sidingMat, sidingMat, sidingMat, inside, plusOut ? sidingMat : inside, minusOut ? sidingMat : inside];
     return mesh;
+  };
+
+  /** How much of a room (0–1) has a room on the floor above it. */
+  const coveredAbove = (pts: P2[], levelId: string) => {
+    const next = plan.levels[plan.levels.findIndex((l) => l.id === levelId) + 1]?.id;
+    if (!next) return 0;
+    const above = plan.rooms.filter((r) => r.level === next && !r.outdoor).map((r) => r.points);
+    const xs = pts.map((p) => p[0]);
+    const zs = pts.map((p) => p[1]);
+    let n = 0;
+    let hit = 0;
+    for (let x = Math.min(...xs) + 0.1; x < Math.max(...xs); x += 0.25)
+      for (let z = Math.min(...zs) + 0.1; z < Math.max(...zs); z += 0.25) {
+        if (!pointInPolygon([x, z], pts)) continue;
+        n++;
+        if (above.some((a) => pointInPolygon([x, z], a))) hit++;
+      }
+    return n ? hit / n : 0;
+  };
+  /** Which ridge ends of a pitched roof run into a room on the floor above. */
+  const roofFlush = (it: HousePlan["items"][number]) => {
+    const next = plan.levels[plan.levels.findIndex((l) => l.id === it.level) + 1]?.id;
+    const above = next ? plan.rooms.filter((r) => r.level === next && !r.outdoor).map((r) => r.points) : [];
+    const t = (-it.rot * Math.PI) / 180;
+    const world = (lx: number, lz: number): P2 => [it.x + lx * Math.cos(t) + lz * Math.sin(t), it.z - lx * Math.sin(t) + lz * Math.cos(t)];
+    const touches = (side: number) =>
+      [-0.3, 0, 0.3].some((f) => above.some((a) => pointInPolygon(world(side * (it.w / 2 + 0.2), f * it.d), a)));
+    return { start: touches(-1), end: touches(1) };
   };
 
   for (const level of plan.levels) {
@@ -306,10 +335,22 @@ export function buildPlanScene(plan: HousePlan): Group {
       const geo = new ExtrudeGeometry(shape, { depth: SLAB - 0.015, bevelEnabled: false });
       geo.rotateX(-Math.PI / 2);
       metricUVs(geo, 1.6);
-      const roof = new Mesh(geo, partMaterial(outside.roof, "shingle"));
+      // White underneath (it's the ceiling of the room below); shingles only on top, and only where the
+      // floor above doesn't cover it.
+      const ceilingMat = mat("#f7f6f2", 0.95);
+      const roof = new Mesh(geo, [ceilingMat, ceilingMat]);
       roof.position.y = h;
       roof.name = "roof";
       g.add(roof);
+      if (coveredAbove(r.points, level.id) < 0.97) {
+        const top = new ShapeGeometry(shape);
+        top.rotateX(-Math.PI / 2);
+        metricUVs(top, 1.6);
+        const shingles = new Mesh(top, partMaterial(outside.roof, "shingle"));
+        shingles.position.y = h + SLAB - 0.015 + 0.002;
+        shingles.name = "roof";
+        g.add(shingles);
+      }
     }
 
     const { walls, gaps, low } = wallSegments(plan, level.id);
@@ -380,7 +421,7 @@ export function buildPlanScene(plan: HousePlan): Group {
         const m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         if (onWall(m)) continue;
         const open = stairs.some((st) => segmentInRect(probe, [probe[0] + 1e-4, probe[1] + 1e-4], { ...st, w: st.w + 0.05, d: st.d + 0.05 }));
-        g.add(wall(a, b, 0, open ? under : h + SLAB, levelRooms));
+        g.add(wall(a, b, 0, open ? under : h + SLAB - 0.01, levelRooms));
       }
     }
     for (const w of low) {
@@ -440,7 +481,7 @@ export function buildPlanScene(plan: HousePlan): Group {
       const ig = new Group();
       ig.position.set(it.x, 0, it.z);
       ig.rotation.y = (-it.rot * Math.PI) / 180;
-      for (const p of cat.parts(it.w, it.d, h)) addPart(ig, p, outside);
+      for (const p of cat.parts(it.w, it.d, h, it.type === "roof_gable" ? { flush: roofFlush(it) } : undefined)) addPart(ig, p, outside);
       g.add(ig);
     }
     root.add(g);

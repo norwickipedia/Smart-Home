@@ -81,7 +81,13 @@ export interface CatalogItem {
   light?: boolean;
   /** Height of the tappable device marker when this item is linked to a device. */
   markerY: (wallHeight: number) => number;
-  parts: (w: number, d: number, wallHeight: number) => Part[];
+  /** `flush`: ends of a pitched roof that butt against a taller part of the house (no overhang there). */
+  parts: (w: number, d: number, wallHeight: number, opts?: PartOpts) => Part[];
+}
+
+export interface PartOpts {
+  /** Pitched roof: the ridge ends (-w/2 side, +w/2 side) that meet a wall of the floor above. */
+  flush?: { start: boolean; end: boolean };
 }
 
 const C = {
@@ -457,8 +463,16 @@ export const CATALOG: CatalogItem[] = [
     markerY: (h) => h + 1,
     // Sits on top of the floor it's placed on. The ridge runs along the width; the roof slopes down toward
     // the front and back, overhanging the walls by 30 cm, with gable ends in the siding colour.
-    parts: (w, d, h) => {
+    parts: (w, d, h, opts) => {
       const o = 0.3;
+      // An end that runs into the floor above stops at the wall's centre line, hidden inside the wall,
+      // instead of overhanging into the rooms there.
+      const oStart = opts?.flush?.start ? 0 : o;
+      const oEnd = opts?.flush?.end ? 0 : o;
+      const gStart = opts?.flush?.start ? 0 : 0.06;
+      const gEnd = opts?.flush?.end ? 0 : 0.06;
+      const deckW = w + oStart + oEnd;
+      const deckX = (oEnd - oStart) / 2;
       const rise = Math.min(4.5, (d / 2) * 0.75); // about a 9-in-12 pitch, like most colonials
       const slope = rise / (d / 2);
       const angle = Math.atan(slope);
@@ -469,10 +483,10 @@ export const CATALOG: CatalogItem[] = [
       const midY = base + rise - (run / 2) * slope + thick / 2 / Math.cos(angle);
       return [
         // Gable ends flush with the outside face of the walls below (half a wall's thickness past the line).
-        { kind: "prism", w: w + 0.12, d: d + 0.12, rise: rise + 0.045, at: [0, base, 0], color: OUTSIDE.siding, finish: "siding" },
-        { kind: "box", size: [w + o * 2, thick, len], at: [0, midY, run / 2 - 0.03], color: OUTSIDE.roof, tilt: angle, finish: "shingle" },
-        { kind: "box", size: [w + o * 2, thick, len], at: [0, midY, -run / 2 + 0.03], color: OUTSIDE.roof, tilt: -angle, finish: "shingle" },
-        box([w + o * 2 + 0.02, 0.06, 0.16], [0, base + rise + 0.07, 0], OUTSIDE.roof, "shingle"),
+        { kind: "prism", w: w + gStart + gEnd, d: d + 0.12, rise: rise + 0.045, at: [(gEnd - gStart) / 2, base, 0], color: OUTSIDE.siding, finish: "siding" },
+        { kind: "box", size: [deckW, thick, len], at: [deckX, midY, run / 2 - 0.03], color: OUTSIDE.roof, tilt: angle, finish: "shingle" },
+        { kind: "box", size: [deckW, thick, len], at: [deckX, midY, -run / 2 + 0.03], color: OUTSIDE.roof, tilt: -angle, finish: "shingle" },
+        box([deckW + (oStart && oEnd ? 0.02 : 0), 0.06, 0.16], [deckX, base + rise + 0.07, 0], OUTSIDE.roof, "shingle"),
       ];
     },
   },
