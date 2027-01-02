@@ -5,6 +5,14 @@ import { floorTexture } from "./floorPatterns";
 import type { P2 } from "./geometry";
 
 export const WALL_THICKNESS = 0.12;
+
+function distToSegment(p: P2, a: P2, b: P2): number {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const len2 = dx * dx + dz * dz || 1e-9;
+  const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz));
+}
 export const SLAB = 0.2; // floor thickness between storeys
 const DOOR_HEIGHT = 2.05;
 const SAME_ANGLE = 0.6; // degrees
@@ -171,21 +179,27 @@ export function buildPlanScene(plan: HousePlan): Group {
       g.add(floorMesh);
     }
 
-    const { walls, gaps, corners, low } = wallSegments(plan, level.id);
-    for (const w of walls) g.add(slab(w.a, w.b, 0, h, wallColor));
-    for (const w of low) {
-      g.add(slab(w.a, w.b, 0, w.height, wallColor));
-      for (const [x, z] of [w.a, w.b]) {
-        const post = new Mesh(new CylinderGeometry(WALL_THICKNESS / 2, WALL_THICKNESS / 2, w.height, 12), mat(wallColor));
-        post.position.set(x, w.height / 2, z);
-        g.add(post);
-      }
+    const { walls, gaps, low } = wallSegments(plan, level.id);
+    // Where a wall end meets another wall (a corner or a T), stretch it by half a wall's thickness so the
+    // joint is closed. Ends at doorways and free ends stay exactly where they were drawn.
+    const meets = (p: P2, self: WallSegment, list: { a: P2; b: P2 }[]) =>
+      list.some((o) => o !== self && distToSegment(p, o.a, o.b) < 0.02);
+    const stretched = (w: WallSegment, list: { a: P2; b: P2 }[]): [P2, P2] => {
+      const len = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
+      const ux = (w.b[0] - w.a[0]) / len;
+      const uz = (w.b[1] - w.a[1]) / len;
+      const e = WALL_THICKNESS / 2;
+      const a: P2 = meets(w.a, w, list) ? [w.a[0] - ux * e, w.a[1] - uz * e] : w.a;
+      const b: P2 = meets(w.b, w, list) ? [w.b[0] + ux * e, w.b[1] + uz * e] : w.b;
+      return [a, b];
+    };
+    for (const w of walls) {
+      const [a, b] = stretched(w, walls);
+      g.add(slab(a, b, 0, h, wallColor));
     }
-    // Round posts at the corners close up the joints, whatever the angle.
-    for (const [x, z] of corners) {
-      const post = new Mesh(new CylinderGeometry(WALL_THICKNESS / 2, WALL_THICKNESS / 2, h, 12), mat(wallColor));
-      post.position.set(x, h / 2, z);
-      g.add(post);
+    for (const w of low) {
+      const [a, b] = stretched(w, [...walls, ...low]);
+      g.add(slab(a, b, 0, w.height, wallColor));
     }
     for (const gap of gaps) {
       if (gap.kind === "window") {
