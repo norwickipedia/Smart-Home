@@ -439,9 +439,10 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .plan-room-area { fill: rgba(255, 255, 255, 0.75); pointer-events: none; }
 .plan-wall { stroke: #eceae4; stroke-linecap: butt; pointer-events: none; }
 .plan-door path { fill: none; stroke: #9fb8ff; }
-.plan-door .door-hit { fill: transparent; cursor: move; }
+.plan-door .door-hit { fill: transparent; stroke: none; cursor: move; }
+.plan-door:hover .door-hit { fill: rgba(107, 155, 255, 0.15); stroke: none; }
 .plan-door.selected path { stroke: #fff; }
-.plan-door.selected .door-hit { fill: rgba(107, 155, 255, 0.35); }
+.plan-door.selected .door-hit { fill: rgba(107, 155, 255, 0.35); stroke: none; }
 .plan-door.floating path { stroke: #ff9b7a; stroke-dasharray: 0.08 0.06; }
 .plan-item { cursor: move; }
 .plan-item rect, .plan-item ellipse { stroke: rgba(20, 22, 30, 0.7); }
@@ -547,6 +548,7 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
   .designer-top .level-picker .segmented { max-width: none; flex: 1; }
 }
 .import-scan .btn { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
+.import-scan .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Wall pieces */
 .tool-wall .plan-svg { cursor: crosshair; }
 .plan-wall.low { stroke: #b9b6ae; stroke-dasharray: 0.12 0.06; stroke-linecap: butt; }

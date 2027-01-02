@@ -453,6 +453,20 @@ export function Designer({ initial, onClose, onSaved }: { initial: HousePlan; on
               toast((e as Error).message, "error");
             }
           }}
+          onOpenDesign={async (file) => {
+            try {
+              const opened = readDesignFile(await file.text());
+              if ((plan.rooms.length || plan.items.length || plan.walls.length) && !window.confirm("Replace what's in the designer with this file? (You can press Undo to get it back.)")) return;
+              commit(opened);
+              setSel(null);
+              setLevel(defaultLevel(opened));
+              setMode("plan");
+              setFitKey((k) => k + 1);
+              toast("Design opened. It's only in the designer until you press Save.");
+            } catch (e) {
+              toast((e as Error).message, "error");
+            }
+          }}
           onClear={() => {
             if (window.confirm("Remove every room, door and piece of furniture from the design (all floors)?")) {
               commit({ ...plan, rooms: [], walls: [], doors: [], items: [] });
@@ -1090,23 +1104,6 @@ function PlanCanvas({
           )}
           {tool === "wall" && hover && <circle cx={hover[0]} cy={hover[1]} r={px(4)} className="shape-cursor" />}
 
-          {plan.doors
-            .filter((d) => d.level === level)
-            .map((d) => {
-              const isSel = sel?.kind === "door" && sel.id === d.id;
-              const hw = d.w / 2;
-              return (
-                <g key={d.id} data-kind="door" data-id={d.id} transform={`translate(${d.x} ${d.z}) rotate(${d.angle})`} className={`plan-door ${d.kind} ${isSel ? "selected" : ""}`}>
-                  {d.kind === "door" && <path d={`M ${-hw} 0 L ${-hw} ${d.w} A ${d.w} ${d.w} 0 0 0 ${hw} 0`} strokeWidth={px(1.5)} />}
-                  {d.kind === "doorway" && <path d={`M ${-hw} -0.1 V 0.1 M ${hw} -0.1 V 0.1`} strokeWidth={px(2)} />}
-                  {d.kind === "opening" && <path d={`M ${-hw} 0 H ${hw}`} strokeWidth={px(1.5)} strokeDasharray={`${px(4)} ${px(4)}`} />}
-                  {d.kind === "window" && <rect x={-hw} y={-WALL_THICKNESS / 2} width={d.w} height={WALL_THICKNESS} className="window-glass" strokeWidth={px(1.5)} />}
-                  {d.kind === "window" && <path d={`M ${-hw} 0 H ${hw}`} strokeWidth={px(1)} />}
-                  <rect x={-hw} y={-0.15} width={d.w} height={0.3} className="door-hit" />
-                </g>
-              );
-            })}
-
           {plan.items
             .filter((it) => it.level === level)
             .map((it) => {
@@ -1136,6 +1133,24 @@ function PlanCanvas({
                 </g>
               );
             })}
+          {plan.doors
+            .filter((d) => d.level === level)
+            .map((d) => {
+              const isSel = sel?.kind === "door" && sel.id === d.id;
+              const hw = d.w / 2;
+              return (
+                <g key={d.id} data-kind="door" data-id={d.id} transform={`translate(${d.x} ${d.z}) rotate(${d.angle})`} className={`plan-door ${d.kind} ${isSel ? "selected" : ""}`}>
+                  {d.kind === "door" && <path d={`M ${-hw} 0 L ${-hw} ${d.w} A ${d.w} ${d.w} 0 0 0 ${hw} 0`} strokeWidth={px(1.5)} />}
+                  {d.kind === "doorway" && <path d={`M ${-hw} -0.1 V 0.1 M ${hw} -0.1 V 0.1`} strokeWidth={px(2)} />}
+                  {d.kind === "opening" && <path d={`M ${-hw} 0 H ${hw}`} strokeWidth={px(1.5)} strokeDasharray={`${px(4)} ${px(4)}`} />}
+                  {d.kind === "window" && <rect x={-hw} y={-WALL_THICKNESS / 2} width={d.w} height={WALL_THICKNESS} className="window-glass" strokeWidth={px(1.5)} />}
+                  {d.kind === "window" && <path d={`M ${-hw} 0 H ${hw}`} strokeWidth={px(1)} />}
+                  {d.kind === "door" && <path d={`M ${-hw} 0 L ${-hw} ${d.w} A ${d.w} ${d.w} 0 0 0 ${hw} 0 Z`} className="door-hit" />}
+                  <rect x={-hw - px(3)} y={-Math.max(0.15, px(9))} width={d.w + px(6)} height={Math.max(0.3, px(18))} className="door-hit" />
+                </g>
+              );
+            })}
+
 
           {selRoom && (
             <g className="room-select">
@@ -1344,6 +1359,7 @@ function Inspector({
   onUnits,
   onPlan,
   onImport,
+  onOpenDesign,
   onClear,
 }: {
   plan: HousePlan;
@@ -1360,6 +1376,7 @@ function Inspector({
   onUnits: (u: Units) => void;
   onPlan: (p: HousePlan) => void;
   onImport: (file: File) => Promise<void>;
+  onOpenDesign: (file: File) => Promise<void>;
   onClear: () => void;
 }) {
   if (sel?.kind === "edge") {
@@ -1456,6 +1473,7 @@ function Inspector({
             </li>
           </ol>
         </div>
+        <DesignFile plan={plan} onOpen={onOpenDesign} />
         <ImportScan onImport={onImport} />
         {(plan.rooms.length > 0 || plan.items.length > 0 || plan.walls.length > 0) && (
           <button className="btn small danger-btn" onClick={onClear}>
@@ -1582,6 +1600,72 @@ function Inspector({
           Delete
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Reads a design saved with "Save to file". The server checks it fully when it's saved to the app. */
+function readDesignFile(text: string): HousePlan {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("That file isn't a house design (it should be a .json file saved from here).");
+  }
+  const d = data as Partial<HousePlan> | null;
+  if (!d || typeof d !== "object" || !Array.isArray(d.rooms) || !Array.isArray(d.levels) || d.levels.length === 0) {
+    throw new Error("That file isn't a house design (it should be a .json file saved from here).");
+  }
+  return {
+    version: 2,
+    wallHeight: typeof d.wallHeight === "number" ? d.wallHeight : 2.5,
+    levels: d.levels,
+    rooms: d.rooms,
+    walls: Array.isArray(d.walls) ? d.walls : [],
+    doors: Array.isArray(d.doors) ? d.doors : [],
+    items: Array.isArray(d.items) ? d.items : [],
+  } as HousePlan;
+}
+
+function DesignFile({ plan, onOpen }: { plan: HousePlan; onOpen: (file: File) => Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const download = () => {
+    const blob = new Blob([JSON.stringify(plan, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    a.href = url;
+    a.download = `house-design-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Design saved to your Downloads folder");
+  };
+  return (
+    <div className="field import-scan">
+      <span>Design file</span>
+      <div className="row-btns">
+        <button className="btn small" onClick={download}>
+          <Icon name="download" size={16} /> Save to file
+        </button>
+        <button className="btn small" onClick={() => input.current?.click()}>
+          <Icon name="upload" size={16} /> Open from file
+        </button>
+      </div>
+      <small className="muted">Keep a copy of your design on this computer, or work on it without changing the house everyone sees. Only the Save button at the top updates the app.</small>
+      <input
+        ref={input}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) await onOpen(f);
+        }}
+      />
     </div>
   );
 }

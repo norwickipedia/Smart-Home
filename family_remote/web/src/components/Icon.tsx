@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
+  download: "M12 4v12M7 11l5 5 5-5M4 20h16",
   play: "M7 4v16l13-8z",
   info: "M12 8h.01M11 12h1v5h1M12 3a9 9 0 100 18 9 9 0 000-18z",
   sofa: "M5 11V8a2 2 0 012-2h10a2 2 0 012 2v3M3 12a2 2 0 012 2v1h14v-1a2 2 0 114 0v4H1v-4a2 2 0 012-2zM4 18v2M20 18v2",
