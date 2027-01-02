@@ -19,6 +19,41 @@ export type Part =
  * Colours that follow the house's outside colours (set in the designer): "@siding", "@trim" and "@roof".
  */
 export const OUTSIDE = { siding: "@siding", trim: "@trim", roof: "@roof" } as const;
+/**
+ * A handrail on posts beside a flight of steps at x: the flight climbs toward the back (-z) over depth d in
+ * `steps` steps of height `rise`, starting `base` above the floor.
+ */
+function stairRail(x: number, d: number, steps: number, rise: number, base: number): Part[] {
+  const run = d / steps;
+  const slope = rise / run;
+  const stepTop = (z: number) => base + rise * (steps / 2 + 0.5) - z * slope; // the line along the step edges
+  const railUp = 0.9;
+  const zBottom = d / 2 - run / 2;
+  const zTop = -d / 2 + run / 2;
+  const len = (zBottom - zTop) * Math.sqrt(1 + slope * slope);
+  const parts: Part[] = [{ kind: "box", size: [0.06, 0.05, len], at: [x, stepTop(0) + railUp, 0], color: C.wood, tilt: Math.atan(slope), finish: "wood" }];
+  for (let i = 0; i < steps; i++) {
+    const z = d / 2 - run * (i + 0.5);
+    const y0 = base + rise * (i + 1);
+    const y1 = stepTop(z) + railUp;
+    const end = i === 0 || i === steps - 1;
+    parts.push(end ? box([0.08, y1 - y0 + 0.05, 0.08], [x, y0 + (y1 - y0 + 0.05) / 2, z], C.white) : cyl(0.013, y1 - y0, [x, y0 + (y1 - y0) / 2, z], C.white, undefined, 8));
+  }
+  return parts;
+}
+
+/** Steps in a half flight (to or from a landing halfway up). */
+const HALF_STEPS = 8;
+
+/** A straight railing along x, w long, standing at height y. */
+function railingParts(w: number, y = 0, z = 0): Part[] {
+  const parts: Part[] = [box([w, 0.05, 0.07], [0, y + 0.93, z], C.wood), box([w, 0.04, 0.04], [0, y + 0.08, z], C.white)];
+  for (const x of [-w / 2 + 0.03, w / 2 - 0.03]) parts.push(box([0.07, 0.95, 0.07], [x, y + 0.475, z], C.white));
+  const n = Math.min(60, Math.max(1, Math.round(w / 0.12)));
+  for (let i = 1; i < n; i++) parts.push(cyl(0.012, 0.82, [-w / 2 + (w * i) / n, y + 0.49, z], C.white, undefined, 8));
+  return parts;
+}
+
 /** Where roof pieces start: just above a floor's ceiling slab. */
 const ROOF_BASE = 0.185;
 
@@ -260,6 +295,53 @@ export const CATALOG: CatalogItem[] = [
     },
   },
   {
+    type: "stairs_to_landing",
+    label: "Stairs up to a landing",
+    group: "Other",
+    w: 1.0,
+    d: 2.0,
+    icon: "up",
+    markerY: (h) => h / 2,
+    // Half a flight: climbs toward the back to a Landing halfway up, with a handrail on the right-hand side.
+    parts: (w, d, h) => {
+      const rise = (h + 0.2) / (HALF_STEPS * 2);
+      const run = d / HALF_STEPS;
+      const steps = Array.from({ length: HALF_STEPS }, (_, i) => box([w, rise * (i + 1), run], [0, (rise * (i + 1)) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood));
+      return [...steps, ...stairRail(w / 2 - 0.04, d, HALF_STEPS, rise, 0)];
+    },
+  },
+  {
+    type: "landing",
+    label: "Landing",
+    group: "Other",
+    w: 1.0,
+    d: 1.0,
+    icon: "grid",
+    markerY: (h) => h / 2 + 0.2,
+    // A platform halfway up a staircase, with a railing along its front edge.
+    parts: (w, d, h) => {
+      const top = (h + 0.2) / 2;
+      return [box([w, top - 0.04, d], [0, (top - 0.04) / 2, 0], C.white), box([w + 0.02, 0.04, d + 0.02], [0, top - 0.02, 0], C.lightWood), ...railingParts(w, top, d / 2 - 0.04)];
+    },
+  },
+  {
+    type: "stairs_from_landing",
+    label: "Stairs up from a landing",
+    group: "Other",
+    w: 1.0,
+    d: 2.0,
+    icon: "up",
+    markerY: (h) => h,
+    // The second half: starts at a Landing halfway up and climbs toward the back to the next floor.
+    parts: (w, d, h) => {
+      const rise = (h + 0.2) / (HALF_STEPS * 2);
+      const base = rise * HALF_STEPS;
+      const run = d / HALF_STEPS;
+      const steps = Array.from({ length: HALF_STEPS }, (_, i) => box([w, base + rise * (i + 1), run], [0, (base + rise * (i + 1)) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood));
+      return [...steps, ...stairRail(w / 2 - 0.04, d, HALF_STEPS, rise, base)];
+    },
+  },
+  {
     type: "railing",
     label: "Railing",
     group: "Other",
@@ -268,13 +350,7 @@ export const CATALOG: CatalogItem[] = [
     icon: "menu",
     markerY: () => 0.9,
     // A straight section: posts at the ends, a handrail on top and slim balusters between.
-    parts: (w) => {
-      const parts: Part[] = [box([w, 0.05, 0.07], [0, 0.93, 0], C.wood), box([w, 0.04, 0.04], [0, 0.08, 0], C.white)];
-      for (const x of [-w / 2 + 0.03, w / 2 - 0.03]) parts.push(box([0.07, 0.95, 0.07], [x, 0.475, 0], C.white));
-      const n = Math.min(60, Math.max(1, Math.round(w / 0.12)));
-      for (let i = 1; i < n; i++) parts.push(cyl(0.012, 0.82, [-w / 2 + (w * i) / n, 0.49, 0], C.white, undefined, 8));
-      return parts;
-    },
+    parts: (w) => railingParts(w),
   },
   {
     type: "stair_railing",
@@ -345,6 +421,20 @@ export const CATALOG: CatalogItem[] = [
     // Tall enough to clear a two-storey roof; place it on the ground floor.
     parts: (w, d, h) => {
       const top = 2 * (h + 0.2) + 2.2;
+      return [box([w, top, d], [0, top / 2, 0], OUTSIDE.siding, "siding"), box([w + 0.1, 0.12, d + 0.1], [0, top + 0.06, 0], OUTSIDE.trim, "matte")];
+    },
+  },
+  {
+    type: "chimney_low",
+    label: "Chimney (one storey)",
+    group: "Other",
+    w: 1.0,
+    d: 0.6,
+    icon: "flame",
+    markerY: (h) => h,
+    // For a fireplace under a one-storey roof: rises about 3 m above the ceiling.
+    parts: (w, d, h) => {
+      const top = h + 0.2 + 3.0;
       return [box([w, top, d], [0, top / 2, 0], OUTSIDE.siding, "siding"), box([w + 0.1, 0.12, d + 0.1], [0, top + 0.06, 0], OUTSIDE.trim, "matte")];
     },
   },

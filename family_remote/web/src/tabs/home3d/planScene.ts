@@ -1,4 +1,4 @@
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Texture } from "three";
+import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Material, type Texture } from "three";
 import type { HousePlan, PlanDoor, PlanItem } from "../../api";
 import { CATALOG_BY_TYPE, FLOOR_BY_ID, type Part } from "./catalog";
 import { floorTexture } from "./floorPatterns";
@@ -29,6 +29,8 @@ export interface WallSegment {
   kind?: PlanDoor["kind"];
   sill?: number;
   height?: number;
+  style?: PlanDoor["style"];
+  color?: string;
 }
 
 /** Height of the floor of each storey above the lowest one. */
@@ -104,7 +106,7 @@ export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSeg
       for (const [a, b] of spans) {
         const ga = Math.max(a, cut[0]);
         const gb = Math.min(b, cut[1]);
-        if (gb > ga) gaps.push({ a: at(l, ga), b: at(l, gb), kind: d.kind, sill: d.sill, height: d.height });
+        if (gb > ga) gaps.push({ a: at(l, ga), b: at(l, gb), kind: d.kind, sill: d.sill, height: d.height, style: d.style, color: d.color });
       }
       spans = subtractSpan(spans, cut);
     }
@@ -164,6 +166,84 @@ export function buildPlanScene(plan: HousePlan): Group {
     mesh.position.set((a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2);
     mesh.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
     return mesh;
+  };
+
+  /** The part of a→b between distances t0 and t1 from a. */
+  const part = (a: P2, b: P2, t0: number, t1: number): [P2, P2] => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const ux = (b[0] - a[0]) / len;
+    const uz = (b[1] - a[1]) / len;
+    return [
+      [a[0] + ux * t0, a[1] + uz * t0],
+      [a[0] + ux * t1, a[1] + uz * t1],
+    ];
+  };
+  /** A thin panel from a to b between heights y0 and y1, `thick` meters deep, pushed `off` toward one face. */
+  const panel = (a: P2, b: P2, y0: number, y1: number, thick: number, material: Material, off = 0) => {
+    const mesh = slab(a, b, y0, y1, wallColor);
+    (mesh as Mesh).material = material;
+    mesh.scale.z = thick / WALL_THICKNESS;
+    if (off) {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      mesh.position.x += (-(b[1] - a[1]) / len) * off;
+      mesh.position.z += ((b[0] - a[0]) / len) * off;
+    }
+    return mesh;
+  };
+  const frameMat = partMaterial(outside.trim, "paint");
+  const knobMat = partMaterial("#b8b2a4", "metal");
+  /** The door itself in a door gap: hinged (one or two leaves), sliding glass, or a garage door. */
+  const doorMeshes = (gap: WallSegment): Mesh[] => {
+    const len = Math.hypot(gap.b[0] - gap.a[0], gap.b[1] - gap.a[1]);
+    if (len < 0.3) return [];
+    const top = Math.min(DOOR_HEIGHT, h) - 0.01;
+    const out: Mesh[] = [];
+    const f = 0.05; // frame width
+    // Frame: both sides and the top, a little proud of the wall.
+    out.push(panel(...part(gap.a, gap.b, 0, f), 0, top, WALL_THICKNESS + 0.02, frameMat));
+    out.push(panel(...part(gap.a, gap.b, len - f, len), 0, top, WALL_THICKNESS + 0.02, frameMat));
+    out.push(panel(...part(gap.a, gap.b, 0, len), top - f, top, WALL_THICKNESS + 0.02, frameMat));
+    const inner = top - f;
+    if (gap.style === "slider") {
+      // Two glass panels, one sliding behind the other, each in a thin frame.
+      const panes: [number, number, number][] = [
+        [f, len / 2 + 0.03, -0.025],
+        [len / 2 - 0.03, len - f, 0.025],
+      ];
+      const sashMat = partMaterial(gap.color ?? outside.trim, "paint");
+      for (const [t0, t1, off] of panes) {
+        const [a, b] = part(gap.a, gap.b, t0, t1);
+        const glass = panel(a, b, 0.06, inner - 0.05, 0.02, glassMat, off);
+        out.push(glass);
+        out.push(panel(...part(gap.a, gap.b, t0, t0 + 0.05), 0, inner, 0.045, sashMat, off));
+        out.push(panel(...part(gap.a, gap.b, t1 - 0.05, t1), 0, inner, 0.045, sashMat, off));
+        out.push(panel(a, b, 0, 0.06, 0.045, sashMat, off));
+        out.push(panel(a, b, inner - 0.05, inner, 0.045, sashMat, off));
+      }
+      out.push(panel(...part(gap.a, gap.b, len / 2 - 0.2, len / 2 - 0.17), 0.95, 1.1, 0.09, knobMat, -0.025));
+      return out;
+    }
+    const leafMat = partMaterial(gap.color ?? "#f4f2ec", "paint");
+    if (gap.style === "garage") {
+      // Four horizontal sections with a dark groove between them.
+      const groove = partMaterial("#55585c", "matte");
+      out.push(panel(...part(gap.a, gap.b, f, len - f), 0, inner, 0.03, groove));
+      const n = 4;
+      const sec = inner / n;
+      for (let i = 0; i < n; i++) out.push(panel(...part(gap.a, gap.b, f, len - f), i * sec + 0.012, (i + 1) * sec - 0.012, 0.06, leafMat));
+      return out;
+    }
+    // Ordinary hinged door: one leaf, or two if it's wide, with a handle on each.
+    const leaves = len > 1.3 ? 2 : 1;
+    const lw = (len - 2 * f) / leaves;
+    for (let k = 0; k < leaves; k++) {
+      const t0 = f + k * lw + 0.004;
+      const t1 = f + (k + 1) * lw - 0.004;
+      out.push(panel(...part(gap.a, gap.b, t0, t1), 0.01, inner, 0.045, leafMat));
+      const kt = leaves === 2 ? (k === 0 ? t1 - 0.08 : t0 + 0.05) : t1 - 0.09;
+      out.push(panel(...part(gap.a, gap.b, kt, kt + 0.04), 0.93, 0.97, 0.11, knobMat));
+    }
+    return out;
   };
 
   /**
@@ -266,6 +346,7 @@ export function buildPlanScene(plan: HousePlan): Group {
         // The bit of wall above doors and doorways (wide openings have none).
         g.add(wall(gap.a, gap.b, DOOR_HEIGHT, h, levelRooms));
       }
+      if (gap.kind === "door" || gap.kind === undefined) for (const m of doorMeshes(gap)) g.add(m);
     }
 
     for (const it of plan.items) {

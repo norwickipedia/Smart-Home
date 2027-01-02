@@ -88,6 +88,10 @@ export interface PlanDoor {
   /** Windows only: bottom of the window above the floor, and its height (meters). */
   sill?: number;
   height?: number;
+  /** Doors only: a sliding glass door or a garage door instead of an ordinary hinged one. */
+  style?: "slider" | "garage";
+  /** Doors only: the door's colour (hex). Missing: white. */
+  color?: string;
 }
 /** A free-standing straight wall from a to b. height omitted = full ceiling height (lower = half wall). */
 export interface PlanWall {

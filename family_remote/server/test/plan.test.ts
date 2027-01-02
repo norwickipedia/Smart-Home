@@ -49,6 +49,16 @@ describe("house design checks", () => {
     expect(validatePlan(good).rooms[0]!.openAbove).toBeUndefined();
   });
 
+  it("keeps door styles and colours, only on doors", () => {
+    const door = { id: "d1", level: "ground", x: 1, z: 0, w: 0.9, angle: 0 };
+    const p = validatePlan({ ...good, doors: [{ ...door, style: "slider", color: "#2E6B3A" }, { ...door, id: "d2", kind: "window", style: "garage", color: "#ffffff" }, { ...door, id: "d3", style: "bogus" }] });
+    expect(p.doors[0]).toMatchObject({ style: "slider", color: "#2e6b3a" });
+    expect(p.doors[1]!.style).toBeUndefined();
+    expect(p.doors[1]!.color).toBeUndefined();
+    expect(p.doors[2]!.style).toBeUndefined();
+    expect(() => validatePlan({ ...good, doors: [{ ...door, color: "green" }] })).toThrow(/door colour/);
+  });
+
   it("keeps outside colours and checks them", () => {
     const p = validatePlan({ ...good, exterior: { siding: "#E8E1D0", trim: "#ffffff", roof: "#a89a84" } });
     expect(p.exterior).toEqual({ siding: "#e8e1d0", trim: "#ffffff", roof: "#a89a84" });

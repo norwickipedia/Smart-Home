@@ -1563,7 +1563,15 @@ function Inspector({
               <button
                 key={k.kind}
                 className={d.kind === k.kind ? "active" : ""}
-                onClick={() => onUpdate(k.kind === "window" ? { kind: k.kind, sill: d.sill ?? 0.9, height: d.height ?? 1.2 } : { kind: k.kind, sill: undefined, height: undefined })}
+                onClick={() =>
+                  onUpdate(
+                    k.kind === "window"
+                      ? { kind: k.kind, sill: d.sill ?? 0.9, height: d.height ?? 1.2, style: undefined, color: undefined }
+                      : k.kind === "door"
+                        ? { kind: k.kind, sill: undefined, height: undefined }
+                        : { kind: k.kind, sill: undefined, height: undefined, style: undefined, color: undefined },
+                  )
+                }
                 title={k.hint}
               >
                 {k.label}
@@ -1577,6 +1585,39 @@ function Inspector({
             <LengthField label="Off the floor" value={d.sill ?? 0.9} units={units} min={0} max={4} onChange={(v) => onUpdate({ sill: v })} />
             <LengthField label="Height" value={d.height ?? 1.2} units={units} min={0.2} max={4} onChange={(v) => onUpdate({ height: v })} />
           </div>
+        )}
+        {d.kind === "door" && (
+          <>
+            <div className="field">
+              <span>Style</span>
+              <div className="segmented">
+                <button className={!d.style ? "active" : ""} onClick={() => onUpdate({ style: undefined })}>
+                  Hinged
+                </button>
+                <button className={d.style === "slider" ? "active" : ""} onClick={() => onUpdate({ style: "slider" })}>
+                  Sliding glass
+                </button>
+                <button className={d.style === "garage" ? "active" : ""} onClick={() => onUpdate({ style: "garage" })}>
+                  Garage
+                </button>
+              </div>
+            </div>
+            <div className="field">
+              <span>{d.style === "slider" ? "Frame colour" : "Colour"}</span>
+              <div className="swatches">
+                {DOOR_COLOURS.map(([name, colour]) => (
+                  <button
+                    key={colour}
+                    title={name}
+                    aria-label={`Door colour: ${name}`}
+                    className={`swatch ${(d.color ?? "#f4f2ec") === colour ? "active" : ""}`}
+                    style={{ background: colour }}
+                    onClick={() => onUpdate({ color: colour === "#f4f2ec" ? undefined : colour })}
+                  />
+                ))}
+              </div>
+            </div>
+          </>
         )}
         <p className="muted small">{kind?.hint}. Drag it along a wall to move it.</p>
         <div className="inspector-actions">
@@ -1627,6 +1668,17 @@ function Inspector({
     </div>
   );
 }
+
+const DOOR_COLOURS = [
+  ["White", "#f4f2ec"],
+  ["Oak", "#a57a4c"],
+  ["Walnut", "#5e4030"],
+  ["Green", "#2f5e3e"],
+  ["Red", "#8e2f2a"],
+  ["Navy", "#2c3e5c"],
+  ["Grey", "#6d7378"],
+  ["Black", "#25272b"],
+] as const;
 
 const SIDING = [
   ["White", "#f2f1ec"],

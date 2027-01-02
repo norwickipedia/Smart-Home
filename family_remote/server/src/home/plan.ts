@@ -36,6 +36,10 @@ export interface PlanDoor {
   /** Windows only: height of the bottom of the window above the floor, and the window's own height (meters). */
   sill?: number;
   height?: number;
+  /** Doors only: a sliding glass door or a garage door instead of an ordinary hinged one. */
+  style?: "slider" | "garage";
+  /** Doors only: the door's colour (hex). Missing: white. */
+  color?: string;
 }
 
 /** A free-standing straight wall from a to b (in addition to the walls around rooms). */
@@ -79,6 +83,11 @@ export interface PlanExterior {
   siding: string;
   trim: string;
   roof: string;
+}
+
+function hex(v: unknown, what: string) {
+  if (typeof v !== "string" || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new PlanError(`${what} colour must look like #a1b2c3`);
+  return v.toLowerCase();
 }
 
 export const EMPTY_PLAN: HousePlan = { version: 2, wallHeight: 2.5, levels: [{ id: "ground", name: "Ground floor" }], rooms: [], walls: [], doors: [], items: [] };
@@ -192,6 +201,8 @@ export function validatePlan(input: unknown): HousePlan {
     angle: d.angle === undefined ? (d.axis === "z" ? 90 : 0) : ((num(d.angle, "door angle", -720, 720) % 360) + 360) % 360,
     kind: (d.kind === "doorway" || d.kind === "opening" || d.kind === "window" ? d.kind : "door") as PlanDoor["kind"],
     ...(d.kind === "window" ? { sill: num(d.sill ?? 0.9, "window sill", 0, 4), height: num(d.height ?? 1.2, "window height", 0.2, 4) } : {}),
+    ...((d.kind ?? "door") === "door" && (d.style === "slider" || d.style === "garage") ? { style: d.style as "slider" | "garage" } : {}),
+    ...((d.kind ?? "door") === "door" && d.color != null ? { color: hex(d.color, "door") } : {}),
   }));
   const items = list(o.items, "items", LIMITS.items).map((it) => {
     if (typeof it.type !== "string" || !TYPE.test(it.type)) throw new PlanError("bad item type");
@@ -212,12 +223,8 @@ export function validatePlan(input: unknown): HousePlan {
   let exterior: PlanExterior | undefined;
   if (o.exterior != null) {
     const e = o.exterior as Record<string, unknown>;
-    const colour = (v: unknown, what: string) => {
-      if (typeof v !== "string" || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new PlanError(`${what} colour must look like #a1b2c3`);
-      return v.toLowerCase();
-    };
     if (typeof e !== "object") throw new PlanError("outside colours are missing");
-    exterior = { siding: colour(e.siding, "siding"), trim: colour(e.trim, "trim"), roof: colour(e.roof, "roof") };
+    exterior = { siding: hex(e.siding, "siding"), trim: hex(e.trim, "trim"), roof: hex(e.roof, "roof") };
   }
   return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, walls, doors, items, ...(exterior ? { exterior } : {}) };
 }
