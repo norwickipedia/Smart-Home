@@ -4,10 +4,14 @@
  * Local 3D coordinates: the item's center is at x=0, z=0, the floor at y=0, its front faces +z.
  */
 
+/** How a part's surface looks: wood grain, woven fabric, shiny metal/gloss/paint, tinted glass, a glowing light. */
+export type Finish = "matte" | "wood" | "fabric" | "metal" | "gloss" | "paint" | "glass" | "light";
+
 export type Part =
-  /** tilt: turn about the left-right axis, in radians (positive lowers the front end). */
-  | { kind: "box"; size: [number, number, number]; at: [number, number, number]; color: string; tilt?: number }
-  | { kind: "cyl"; r: number; r2?: number; h: number; at: [number, number, number]; color: string; seg?: number };
+  /** tilt: turn about the left-right axis, in radians (positive lowers the front end). round: edge radius. */
+  | { kind: "box"; size: [number, number, number]; at: [number, number, number]; color: string; tilt?: number; round?: number; finish?: Finish }
+  /** axis: which way the cylinder lies (default standing up). */
+  | { kind: "cyl"; r: number; r2?: number; h: number; at: [number, number, number]; color: string; seg?: number; axis?: "x" | "z"; finish?: Finish };
 
 export interface CatalogItem {
   type: string;
@@ -41,8 +45,24 @@ const C = {
   water: "#a8d4ea",
 };
 
-const box = (size: [number, number, number], at: [number, number, number], color: string): Part => ({ kind: "box", size, at, color });
-const cyl = (r: number, h: number, at: [number, number, number], color: string, r2?: number, seg?: number): Part => ({ kind: "cyl", r, h, at, color, r2, seg });
+/** The usual finish for each of the shared colours, so most furniture gets wood grain or fabric for free. */
+const FINISH_OF: Record<string, Finish> = {
+  [C.wood]: "wood",
+  [C.darkWood]: "wood",
+  [C.lightWood]: "wood",
+  [C.fabric]: "fabric",
+  [C.grey]: "fabric",
+  [C.blanket]: "fabric",
+  [C.cream]: "fabric",
+  [C.metal]: "metal",
+  [C.black]: "gloss",
+  "#1a1c22": "gloss",
+  "#b6a48e": "fabric",
+};
+const box = (size: [number, number, number], at: [number, number, number], color: string, finish?: Finish): Part => ({ kind: "box", size, at, color, finish: finish ?? FINISH_OF[color] });
+/** A box with rounded edges (cushions, mattresses, car bodies). */
+const rbox = (size: [number, number, number], at: [number, number, number], color: string, round: number, finish?: Finish): Part => ({ kind: "box", size, at, color, round, finish: finish ?? FINISH_OF[color] });
+const cyl = (r: number, h: number, at: [number, number, number], color: string, r2?: number, seg?: number, finish?: Finish): Part => ({ kind: "cyl", r, h, at, color, r2, seg, finish: finish ?? FINISH_OF[color] });
 
 /** Four legs inset from the corners. */
 function legs(w: number, d: number, h: number, color: string, r = 0.025): Part[] {
@@ -72,28 +92,69 @@ function bed(w: number, d: number): Part[] {
   const pillows = w > 1.2 ? [-w / 4, w / 4] : [0];
   return [
     box([w, 0.28, d], [0, 0.14, 0], C.darkWood),
-    box([w - 0.06, 0.2, d - 0.1], [0, 0.38, 0.03], C.white),
-    box([w - 0.02, 0.07, d * 0.62], [0, 0.5, d * 0.17], C.blanket),
-    ...pillows.map((x) => box([pillowW, 0.1, 0.32], [x, 0.53, -d / 2 + 0.28], C.cream)),
+    rbox([w - 0.06, 0.2, d - 0.1], [0, 0.38, 0.03], C.white, 0.06, "fabric"),
+    rbox([w - 0.02, 0.07, d * 0.62], [0, 0.5, d * 0.17], C.blanket, 0.03),
+    ...pillows.map((x) => rbox([pillowW, 0.12, 0.34], [x, 0.53, -d / 2 + 0.28], C.cream, 0.05)),
     box([w, 1.0, 0.08], [0, 0.5, -d / 2 + 0.04], C.darkWood),
   ];
+}
+
+/** One rounded seat cushion per ~0.7 m of seat. */
+function seatCushions(w: number, d: number, color: string): (Part & { kind: "box" })[] {
+  const n = Math.max(1, Math.round(w / 0.7));
+  const cw = w / n;
+  return Array.from({ length: n }, (_, i) => rbox([cw - 0.02, 0.13, d], [-w / 2 + cw * (i + 0.5), 0, 0], color, 0.05) as Part & { kind: "box" });
 }
 
 function sofa(color: string) {
   return (w: number, d: number): Part[] => {
     const arm = Math.min(0.2, w * 0.12);
     return [
-      box([w, 0.42, d], [0, 0.21, 0], color),
-      box([w, 0.45, 0.22], [0, 0.62, -d / 2 + 0.11], color),
-      box([arm, 0.22, d], [-w / 2 + arm / 2, 0.53, 0], color),
-      box([arm, 0.22, d], [w / 2 - arm / 2, 0.53, 0], color),
-      box([w - arm * 2 - 0.04, 0.1, d - 0.3], [0, 0.47, 0.1], C.cream),
+      rbox([w, 0.38, d], [0, 0.23, 0], color, 0.05),
+      rbox([w, 0.5, 0.22], [0, 0.6, -d / 2 + 0.11], color, 0.08),
+      rbox([arm, 0.3, d], [-w / 2 + arm / 2, 0.55, 0], color, 0.07),
+      rbox([arm, 0.3, d], [w / 2 - arm / 2, 0.55, 0], color, 0.07),
+      ...seatCushions(w - arm * 2 - 0.02, d - 0.26, color).map((c) => ({ ...c, at: [c.at[0], 0.47, 0.1] as [number, number, number] })),
+      ...legs(w, d, 0.05, C.darkWood, 0.02),
     ];
   };
 }
 
 function chair(w: number, d: number): Part[] {
   return [box([w, 0.05, d], [0, 0.45, 0], C.wood), ...legs(w, d, 0.43, C.darkWood, 0.018), box([w, 0.45, 0.05], [0, 0.7, -d / 2 + 0.025], C.wood)];
+}
+
+/** A car facing forward (+z): rounded painted body, tinted cabin, wheels with hubcaps, head and tail lights. */
+function car(paint: string) {
+  return (w: number, d: number): Part[] => {
+    const wheelR = 0.33;
+    const wheelW = 0.22;
+    const axleZ = d / 2 - Math.min(0.9, d * 0.2);
+    const parts: Part[] = [
+      // lower body and a slightly narrower shoulder line
+      // the body sits between the wheels, which stick out a little at the sides
+      rbox([w * 0.88, 0.5, d * 0.98], [0, 0.66, 0], paint, 0.16, "paint"),
+      rbox([w * 0.84, 0.12, d * 0.86], [0, 0.95, -d * 0.01], paint, 0.06, "paint"),
+      // cabin: tinted glass with a painted roof
+      rbox([w * 0.76, 0.44, d * 0.46], [0, 1.2, -d * 0.06], "#1f2833", 0.1, "glass"),
+      rbox([w * 0.74, 0.06, d * 0.4], [0, 1.43, -d * 0.07], paint, 0.03, "paint"),
+      // bumpers
+      rbox([w * 0.9, 0.16, 0.14], [0, 0.48, d / 2 - 0.06], "#2b2d33", 0.05, "matte"),
+      rbox([w * 0.9, 0.16, 0.14], [0, 0.48, -d / 2 + 0.06], "#2b2d33", 0.05, "matte"),
+      // lights
+      rbox([0.3, 0.1, 0.04], [-w * 0.3, 0.76, d * 0.49], "#fff6d8", 0.02, "light"),
+      rbox([0.3, 0.1, 0.04], [w * 0.3, 0.76, d * 0.49], "#fff6d8", 0.02, "light"),
+      rbox([0.28, 0.09, 0.04], [-w * 0.3, 0.78, -d * 0.49], "#d8342c", 0.02, "light"),
+      rbox([0.28, 0.09, 0.04], [w * 0.3, 0.78, -d * 0.49], "#d8342c", 0.02, "light"),
+    ];
+    for (const z of [axleZ, -axleZ])
+      for (const side of [-1, 1]) {
+        const x = side * (w / 2 - wheelW / 2);
+        parts.push({ kind: "cyl", r: wheelR, h: wheelW, at: [x, wheelR, z], color: "#1c1d20", seg: 24, axis: "x", finish: "matte" });
+        parts.push({ kind: "cyl", r: wheelR * 0.55, h: 0.02, at: [x + side * (wheelW / 2 + 0.005), wheelR, z], color: "#c7cbd1", seg: 20, axis: "x", finish: "metal" });
+      }
+    return parts;
+  };
 }
 
 export const CATALOG: CatalogItem[] = [
@@ -237,7 +298,7 @@ export const CATALOG: CatalogItem[] = [
     },
   },
   { type: "plant", label: "Plant", group: "Other", w: 0.45, d: 0.45, icon: "sun", markerY: () => 1.1, parts: (w) => [cyl(w * 0.35, 0.4, [0, 0.2, 0], C.terracotta, w * 0.28, 18), cyl(w * 0.5, 0.7, [0, 0.75, 0], C.green, w * 0.15, 10)] },
-  { type: "car", label: "Car", group: "Other", w: 1.85, d: 4.6, icon: "garage", markerY: () => 1.5, parts: (w, d) => [box([w, 0.75, d], [0, 0.5, 0], "#6d7b8f"), box([w * 0.85, 0.55, d * 0.5], [0, 1.1, -d * 0.05], "#4a5566")] },
+  { type: "car", label: "Car", group: "Other", w: 1.85, d: 4.6, icon: "garage", markerY: () => 1.5, parts: car("#6d7b8f") },
   { type: "box", label: "Box / cabinet", group: "Other", w: 1.0, d: 0.6, icon: "cube", markerY: () => 1.0, parts: cabinet(0.9, C.grey) },
 ];
 

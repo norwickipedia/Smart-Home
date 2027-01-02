@@ -2,6 +2,7 @@ import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStanda
 import type { HousePlan, PlanDoor, PlanItem } from "../../api";
 import { CATALOG_BY_TYPE, FLOOR_BY_ID, type Part } from "./catalog";
 import { floorTexture } from "./floorPatterns";
+import { partGeometry, partMaterial } from "./materials";
 import type { P2 } from "./geometry";
 
 export const WALL_THICKNESS = 0.12;
@@ -245,7 +246,7 @@ export function buildPlanScene(plan: HousePlan): Group {
       const ig = new Group();
       ig.position.set(it.x, 0, it.z);
       ig.rotation.y = (-it.rot * Math.PI) / 180;
-      for (const p of cat.parts(it.w, it.d, h)) addPart(ig, p, mat);
+      for (const p of cat.parts(it.w, it.d, h)) addPart(ig, p);
       g.add(ig);
     }
     root.add(g);
@@ -253,9 +254,8 @@ export function buildPlanScene(plan: HousePlan): Group {
   return root;
 }
 
-function addPart(parent: Group, p: Part, mat: (c: string, r?: number) => MeshStandardMaterial) {
-  const geo = p.kind === "box" ? new BoxGeometry(...p.size) : new CylinderGeometry(p.r, p.r2 ?? p.r, p.h, p.seg ?? 14);
-  const mesh = new Mesh(geo, mat(p.color, 0.7));
+function addPart(parent: Group, p: Part) {
+  const mesh = new Mesh(partGeometry(p), partMaterial(p.color, p.finish));
   mesh.position.set(...p.at);
   if (p.kind === "box" && p.tilt) mesh.rotation.x = p.tilt;
   parent.add(mesh);
