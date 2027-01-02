@@ -33,12 +33,10 @@ Full run-through with iPhone-sized screenshots (needs Playwright): `node scripts
 
 ## TV app automation (confirmed working on the real TV)
 
-- Shows and games use two steps. **Play** closes and reopens the app fresh, and the person picks their profile with the mini remote in the panel. Then **Search for "…"** runs the app's Home → Search presses and spells the title on the app's keyboard.
+- Shows and games use two steps. **Play** closes and reopens the app fresh. The person picks their profile and opens the app's Search screen themselves, using the mini remote in the panel. Then **Type "…"** spells the title on the app's keyboard, starting from the key it highlights first.
+- There are deliberately **no automatic Home → Search presses**. They were unreliable and were removed (Jan 2027).
+- While letters are being pressed, the panel shows **Stop typing**. It calls `POST /api/tv/typing/stop`; `GET /api/tv/typing` reports progress. Any remote button pressed from the app (`/api/tv/key`) also stops the typing, so its presses can't land on the wrong screen.
 - The Remote tab's app buttons only open the app. They don't navigate or type.
-- The Home → Search presses are in `server/src/tv/routines.ts`:
-  - Disney+: Left ×5, Up, OK.
-  - Hulu and Prime Video: Left, Up, OK.
-  - Keep presses about 0.8–1.2 s apart. Disney+ drops faster ones.
 - The keyboards are `BUILT_IN_KEYBOARDS` in `server/src/tv/keyboard.ts`:
   - Each layout is a list of rows. A run of the same character is one wide key, and `_` is the space bar.
   - `<` and `>` mark keys that are never pressed (Back, Backspace, Clear, Symbols).

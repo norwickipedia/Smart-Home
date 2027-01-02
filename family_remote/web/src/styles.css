@@ -562,3 +562,6 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .plan-roof .roof-hit { fill: none; stroke: transparent; pointer-events: stroke; cursor: move; }
 .plan-roof .roof-outline { fill: none; stroke: #e0a96d; pointer-events: none; }
 .plan-roof.selected .roof-outline { stroke: #fff; }
+.typing-stop { position: relative; overflow: hidden; }
+.typing-stop > :not(.typing-progress) { position: relative; }
+.typing-progress { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.14); transition: width 0.35s linear; pointer-events: none; }

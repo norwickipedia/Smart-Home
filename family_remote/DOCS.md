@@ -119,6 +119,8 @@ Samsung TVs only accept typed text while the **TV's own** keyboard is on screen.
 
 After that, **Type "…" on TV** works for that app. Open the app's search first, with the highlight on the keyboard's first key.
 
+**Playing a show on Hulu, Disney+ or Prime Video:** tap **Play**. The app reopens on the TV. Pick your profile with the arrows in the panel if it asks, then go to the app's **Search** screen yourself. With the keyboard on its first letter (A on Hulu and Prime Video, the space bar on Disney+), tap **Type "…"**. The title is spelled out a letter at a time. As soon as the show pops up in the suggestions, tap **Stop typing**. Pressing any button on the phone's remote stops the typing too.
+
 ## 7. Sports
 
 The Sports tab lists games from ESPN's public schedule (no account needed), with live scores that refresh every minute.

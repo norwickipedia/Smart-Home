@@ -17,7 +17,6 @@ import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, typ
 import { planLaunch } from "./tv/deeplink.js";
 import { BUILT_IN_KEYBOARDS, TEMPLATES, normalizeForLayout, planKeystrokes, validateLayout, type KeyboardLayout } from "./tv/keyboard.js";
 import { JsonStore } from "./store.js";
-import { DEFAULT_ROUTINES } from "./tv/routines.js";
 import type { Sports } from "./sports/espn.js";
 import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
 
@@ -36,7 +35,6 @@ export interface AppDeps {
   /** From the tv_app_ids option. */
   appOverrides?: Record<string, string>;
   /** Pause after the 'go to Search' presses before typing (tests shorten it). */
-  searchSettleMs?: number;
 }
 
 export async function buildApp(deps: AppDeps) {
@@ -74,52 +72,35 @@ export async function buildApp(deps: AppDeps) {
   };
   // Keyboards of apps that draw their own (set up by an admin), and the one typing job allowed at a time.
   const keyboards = new JsonStore<Record<string, KeyboardLayout>>(deps.dataDir, "keyboards.json", {});
-  let typingUntil = 0;
+  // The letters being pressed right now, if any. Stop (or any remote button from the app) cancels it.
+  let typing: { service: string | null; text: string; done: number; total: number; cancelled: boolean } | null = null;
+  const stopTyping = (why: string) => {
+    if (!typing || typing.cancelled) return null;
+    typing.cancelled = true;
+    console.log(`[tv] stopped typing "${typing.text}" after ${typing.done} of ${typing.total} presses (${why})`);
+    return typing.done;
+  };
   const keyboardFor = (id: string) => keyboards.get()[id] ?? BUILT_IN_KEYBOARDS[id];
-  const pressLetters = (layout: KeyboardLayout, text: string) => {
+  // Presses the letters with arrows + OK, starting from the key the app's keyboard highlights first.
+  const pressLetters = (layout: KeyboardLayout, text: string, service: string | null = null) => {
     const typed = normalizeForLayout(layout, text);
     const keys = planKeystrokes(layout, text);
     if (keys.length === 0) throw new BadRequest("None of those letters are on this keyboard");
-    if (Date.now() < typingUntil) throw new Conflict("Still typing the last search on the TV");
+    if (typing && !typing.cancelled) throw new Conflict("Still typing the last search on the TV. Tap Stop first.");
     const ms = keys.length * layout.delayMs;
-    typingUntil = Date.now() + ms + 500;
+    const job = { service, text: typed.replace(/_/g, " "), done: 0, total: keys.length, cancelled: false };
+    typing = job;
     // Runs in the background: long searches take a while, and the phone shouldn't wait.
     void (async () => {
-      await routineDone; // let "pick profile → Search" finish first
       for (const k of keys) {
+        if (job.cancelled) break;
         await deps.tv.sendKey(k).catch(() => {});
+        job.done++;
         await new Promise((r) => setTimeout(r, layout.delayMs));
       }
-      typingUntil = 0;
+      if (typing === job) typing = null;
     })();
     return { mode: "keys", typed: typed.replace(/_/g, " "), keys: keys.length, seconds: Math.ceil(ms / 1000) };
-  };
-
-  // ----- "Get to Search" routines: button presses recorded once per app (profile pick, then Search) -----
-  type Step = { key: string; waitMs: number };
-  // A saved recording (if any) wins; otherwise the built-in steps from tv/routines.ts.
-  const routineFor = (id: string) => {
-    const saved = routines.get()[id];
-    if (saved) return saved;
-    const steps = DEFAULT_ROUTINES[id] ?? [];
-    return steps.length ? { steps, recordedAt: "built-in" } : undefined;
-  };
-  const routines = new JsonStore<Record<string, { steps: Step[]; recordedAt: string }>>(deps.dataDir, "app-routines.json", {});
-  let recording: { service: string; steps: Step[]; last: number } | null = null;
-  let routineDone: Promise<void> = Promise.resolve();
-  const SEARCH_SETTLE_MS = deps.searchSettleMs ?? 1500;
-  const routineSeconds = (steps: Step[]) => Math.ceil(steps.reduce((t, s) => t + s.waitMs, 0) / 1000);
-  const runRoutine = (steps: Step[], name = "app") => {
-    routineDone = (async () => {
-      const t0 = Date.now();
-      for (const st of steps) {
-        await new Promise((r) => setTimeout(r, st.waitMs));
-        await deps.tv.sendKey(st.key).catch((e) => console.warn(`[tv] ${name} step ${st.key} failed: ${(e as Error).message}`));
-      }
-      console.log(`[tv] ${name}: went to Search (${steps.map((s) => s.key.replace("KEY_", "")).join(" → ")}) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-      await new Promise((r) => setTimeout(r, SEARCH_SETTLE_MS)); // let the search screen and keyboard appear
-    })();
-    return routineSeconds(steps);
   };
 
   /** Open a service's app, confirming it came up; a clear error if the TV ignores it. */
@@ -132,9 +113,9 @@ export async function buildApp(deps: AppDeps) {
     }
     if (!app) throw new Error(`${svc.name} doesn't seem to be installed on the TV`);
     const plan = planLaunch(svc.id, app.appId, contentId, actionTypeFor(app.appType));
-    // For a specific show or game, close the app first so it opens fresh (profile screen or Home),
-    // which is where the "Search for …" steps start. Only for apps that have search steps.
-    const closeFirst = opts.forceFresh || (opts.fresh && plan.mode === "app" && Boolean(routineFor(svc.id)));
+    // For a specific show or game, close the app first so it opens fresh on its profile screen. Only for
+    // apps whose keyboard we know, so the person can then go to Search and have the title typed.
+    const closeFirst = opts.forceFresh || (opts.fresh && plan.mode === "app" && Boolean(keyboardFor(svc.id)));
     if (closeFirst) await deps.tv.closeApp(plan.launch.appId).catch((e) => console.warn(`[tv] couldn't close ${svc.name}: ${(e as Error).message}`));
     try {
       const res = await deps.tv.openApp(plan.launch.appId, plan.launch.actionType, plan.launch.metaTag);
@@ -327,13 +308,9 @@ export async function buildApp(deps: AppDeps) {
         const key = String(b.key ?? "");
         if (!KEY_PATTERN.test(key)) throw new BadRequest("Unknown key");
         const cmd = b.cmd === "Press" || b.cmd === "Release" ? b.cmd : "Click";
+        // Someone is using the remote: stop any typing so its presses don't land on the wrong screen.
+        stopTyping("a remote button was pressed");
         await deps.tv.sendKey(key, cmd);
-        if (recording && cmd === "Click") {
-          const now = Date.now();
-          // Keep the pauses (screens need time to load), but within sensible bounds.
-          recording.steps.push({ key, waitMs: Math.min(8000, Math.max(600, now - recording.last)) });
-          recording.last = now;
-        }
       }),
     );
     api.post(
@@ -354,12 +331,12 @@ export async function buildApp(deps: AppDeps) {
           const who = svc?.name ?? "This app";
           throw new Conflict(`${who} uses its own keyboard, so typed text can't reach it. Use the arrows to pick letters, or an admin can set up its keyboard under ? on the Remote tab.`);
         }
-        return pressLetters(layout, text);
+        return pressLetters(layout, text, svc.id);
       }),
     );
 
-    // "Search for <title>": the app is open on its Home screen (the person already picked a profile),
-    // so press that app's steps to Search, then type the title.
+    // "Type <title>": the person already opened the app's Search screen on the TV, with the keyboard on
+    // its first key, so just spell the title from there.
     api.post(
       "/api/tv/search",
       tvAction(async (b) => {
@@ -367,56 +344,22 @@ export async function buildApp(deps: AppDeps) {
         if (!svc) throw new BadRequest("Unknown service");
         const text = String(b.text ?? "").trim();
         if (!text || text.length > 200) throw new BadRequest("Text must be 1–200 characters");
-        if (Date.now() < typingUntil) throw new Conflict("Still typing the last search on the TV");
-        const routine = routineFor(svc.id);
-        const stepsSeconds = routine ? runRoutine(routine.steps, svc.name) : 0;
-        await routineDone;
+        if (typing && !typing.cancelled) throw new Conflict("Still typing the last search on the TV. Tap Stop first.");
         if (deps.tv.keyboardOpen()) {
           await deps.tv.sendText(text);
-          return { mode: "typed", seconds: stepsSeconds };
+          return { mode: "typed", seconds: 0 };
         }
         const layout = keyboardFor(svc.id);
         if (!layout) throw new Conflict(`${svc.name} uses its own keyboard, so typed text can't reach it. Use the arrows to pick letters, or an admin can set up its keyboard under ? on the Remote tab.`);
-        const typing = pressLetters(layout, text);
-        return { ...typing, seconds: stepsSeconds + typing.seconds };
+        return pressLetters(layout, text, svc.id);
       }),
     );
 
-    // ----- Recording "pick profile → Search" (admin) -----
-    api.get("/api/tv/routines", { preHandler: requireAdmin }, async () => ({
-      routines: Object.fromEntries(Object.entries(routines.get()).map(([k, v]) => [k, { steps: v.steps.length, seconds: routineSeconds(v.steps), recordedAt: v.recordedAt }])),
-      recording: recording ? { service: recording.service, steps: recording.steps.length } : null,
-    }));
-    api.post(
-      "/api/tv/record/start",
-      { preHandler: requireAdmin },
-      tvAction(async (b) => {
-        const svc = getService(String(b.service ?? ""));
-        if (!svc) throw new BadRequest("Unknown service");
-        recording = null;
-        await ensureOn();
-        const opened = await openService(svc.id, null, { forceFresh: true });
-        if (opened.coldStart === false) throw new Conflict(`${svc.name} was already open and the TV wouldn't close it. Exit it on the TV (hold Back), then try again.`);
-        // Timing starts once the app is up; the first pause covers the profile screen loading.
-        recording = { service: svc.id, steps: [], last: Date.now() };
-        return { ok: true, service: svc.id };
-      }),
-    );
-    api.get("/api/tv/record", async () => (recording ? { service: recording.service, steps: recording.steps.length } : { service: null }));
-    api.post("/api/tv/record/stop", { preHandler: requireAdmin }, async (req, reply) => {
-      const save = (req.body as any)?.save === true;
-      const rec = recording;
-      recording = null;
-      if (!rec) return reply.code(400).send({ error: "Not recording" });
-      if (!save) return { ok: true, saved: false };
-      if (rec.steps.length === 0) return reply.code(400).send({ error: "No button presses were recorded" });
-      routines.set({ ...routines.get(), [rec.service]: { steps: rec.steps.slice(0, 40), recordedAt: new Date().toISOString() } });
-      return { ok: true, saved: true, steps: rec.steps.length };
-    });
-    api.delete<{ Params: { service: string } }>("/api/tv/routines/:service", { preHandler: requireAdmin }, async (req) => {
-      const { [req.params.service]: _gone, ...rest } = routines.get();
-      routines.set(rest);
-      return { ok: true };
+    // ----- Typing progress and Stop -----
+    api.get("/api/tv/typing", async () => (typing && !typing.cancelled ? { active: true, text: typing.text, done: typing.done, total: typing.total } : { active: false }));
+    api.post("/api/tv/typing/stop", async () => {
+      const done = stopTyping("Stop was tapped");
+      return { stopped: done !== null, done: done ?? 0 };
     });
 
     // ----- Keyboards for apps that draw their own (admin setup) -----

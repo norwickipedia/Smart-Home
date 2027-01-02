@@ -23,7 +23,6 @@ async function setup(pins = { familyPin: "1234", adminPin: "9999" }) {
     catalogIsSample: true,
     watchmode: null,
     sports: new Sports(["hulu", "netflix", "disney"], true, ["nfl"], (async () => new Response(JSON.stringify({ events: [] }))) as any),
-    searchSettleMs: 50,
   });
   const login = async (pin: string) => {
     const r = await app.inject({ method: "POST", url: "/api/login", payload: { pin, name: "Kid" } });
@@ -207,7 +206,7 @@ describe("API", () => {
     expect(keys.slice(-6)).toEqual(["KEY_RIGHT", "KEY_ENTER", "KEY_LEFT", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
   });
 
-  it("Play reopens the app fresh; 'Search for' then goes to Search and types (not from app buttons)", async () => {
+  it("Play reopens the app fresh; 'Type' then only spells the title from the keyboard's first key", async () => {
     const ctx = await setup();
     const family = (await ctx.login("1234")).cookie!;
     const post = (url: string, payload: object) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: family }, payload });
@@ -218,21 +217,49 @@ describe("API", () => {
     expect(plain.json().canSearch).toBe(false);
     expect(ctx.tv.log.some((e) => e.type === "close")).toBe(false);
 
-    // Play on Disney+: close, reopen fresh, no presses yet (the person picks a profile first).
+    // Play on Disney+: close, reopen fresh, no presses (the person picks a profile and opens Search).
     ctx.tv.log.length = 0;
     const play = await post("/api/tv/play", { service: "disney", mediaType: "tv", tmdbId: 1, title: "Bluey" });
     expect(play.json()).toMatchObject({ mode: "app", canSearch: true });
     expect(ctx.tv.log[0]).toMatchObject({ type: "close" });
     expect(keys()).toEqual([]);
 
-    // Search for "Bluey": Left ×5, Up, OK, then the built-in Disney+ keyboard (starts on space bar).
+    // Type "e": no Home → Search presses, just the letter from the space bar (Disney+'s first key).
     ctx.tv.imeOpen = false;
     const search = await post("/api/tv/search", { service: "disney", text: "e" });
     expect(search.json()).toMatchObject({ mode: "keys", typed: "e" });
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(keys()).toEqual(["KEY_LEFT", "KEY_LEFT", "KEY_LEFT", "KEY_LEFT", "KEY_LEFT", "KEY_UP", "KEY_ENTER", "KEY_DOWN", "KEY_ENTER"]);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(keys()).toEqual(["KEY_DOWN", "KEY_ENTER"]);
 
     // Sports Watch reopens fresh too.
     expect((await post("/api/tv/launch", { service: "disney", fresh: true })).json().canSearch).toBe(true);
+  }, 10_000);
+
+  it("Stop, or any remote button, cancels typing part-way", async () => {
+    const ctx = await setup();
+    const family = (await ctx.login("1234")).cookie!;
+    const post = (url: string, payload: object = {}) => ctx.app.inject({ method: "POST", url, cookies: { fr_session: family }, payload });
+    const get = (url: string) => ctx.app.inject({ url, cookies: { fr_session: family } });
+    const keys = () => ctx.tv.log.filter((e) => e.type === "key").map((e) => e.key);
+    ctx.tv.imeOpen = false;
+
+    await post("/api/tv/search", { service: "disney", text: "the simpsons" });
+    expect((await get("/api/tv/typing")).json()).toMatchObject({ active: true, text: "the simpsons" });
+    // A second search while typing is refused.
+    expect((await post("/api/tv/search", { service: "disney", text: "bluey" })).statusCode).toBe(409);
+    await new Promise((r) => setTimeout(r, 900));
+    const stop = await post("/api/tv/typing/stop");
+    expect(stop.json().stopped).toBe(true);
+    const pressed = keys().length;
+    await new Promise((r) => setTimeout(r, 900));
+    expect(keys().length).toBe(pressed); // nothing more after Stop
+    expect((await get("/api/tv/typing")).json().active).toBe(false);
+    expect((await post("/api/tv/typing/stop")).json().stopped).toBe(false);
+
+    // Pressing a remote button in the app also stops it.
+    await post("/api/tv/search", { service: "disney", text: "the simpsons" });
+    await new Promise((r) => setTimeout(r, 500));
+    await post("/api/tv/key", { key: "KEY_RETURN" });
+    expect((await get("/api/tv/typing")).json().active).toBe(false);
   }, 10_000);
 });

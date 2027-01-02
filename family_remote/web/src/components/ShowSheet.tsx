@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { api, searchOnTv, typeOnTv, type Favorite, type Title, type TitleDetails } from "../api";
+import { api, type Favorite, type Title, type TitleDetails } from "../api";
 import { getState, toast, useStore } from "../store";
 import { Icon } from "./Icon";
 import { MiniRemote } from "./MiniRemote";
 import { Sheet } from "./Sheet";
+import { TypeTitleButton } from "./TypeTitleButton";
 
 /** Show details + "Play on TV". */
 export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; onClose: () => void }) {
@@ -59,15 +60,6 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
     }
   };
 
-  const typeTitle = async () => {
-    if (!typeHint) return;
-    try {
-      toast(typeHint.canSearch ? await searchOnTv(typeHint.serviceId, typeHint.text) : await typeOnTv(typeHint.text, typeHint.serviceId));
-    } catch (e) {
-      toast((e as Error).message, "error");
-    }
-  };
-
   const backdrop = (details?.backdrop ?? (title as Title).backdrop) || t.poster;
 
   return (
@@ -85,7 +77,7 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
           <div className="type-hint">
             {typeHint.canSearch ? (
               <p>
-                <b>{typeHint.service}</b> is opening. If it asks, pick your profile with the arrows below. Once its Home screen shows, tap:
+                <b>{typeHint.service}</b> is opening. Pick your profile with the arrows below if it asks, then go to its <b>Search</b> screen. With the keyboard on its first letter, tap:
               </p>
             ) : (
               <p>
@@ -93,9 +85,8 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
               </p>
             )}
             <MiniRemote />
-            <button className="btn primary wide" onClick={typeTitle}>
-              <Icon name={typeHint.canSearch ? "search" : "keyboard"} size={18} /> {typeHint.canSearch ? "Search for" : "Type"} “{typeHint.text}”{typeHint.canSearch ? "" : " on TV"}
-            </button>
+            <TypeTitleButton service={typeHint.serviceId} text={typeHint.text} canSearch={typeHint.canSearch} />
+            <p className="muted small">Tap Stop once the show pops up in the suggestions. Using the remote also stops the typing.</p>
             {!getState().deepLinks && <p className="muted small">Tip: add a free Watchmode key in the add-on settings to jump straight to shows on Netflix.</p>}
           </div>
         ) : details ? (

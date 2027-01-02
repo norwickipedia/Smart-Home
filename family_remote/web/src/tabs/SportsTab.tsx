@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, searchOnTv, typeOnTv, type Game } from "../api";
+import { api, type Game } from "../api";
+import { TypeTitleButton } from "../components/TypeTitleButton";
 import { Icon } from "../components/Icon";
 import { MiniRemote } from "../components/MiniRemote";
 import { Sheet } from "../components/Sheet";
@@ -168,13 +169,6 @@ function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Gam
   const { game, option, canSearch } = watching;
   const svc = services.find((s) => s.id === option.service);
   const findChannel = option.search === option.channel;
-  const type = async () => {
-    try {
-      toast(canSearch ? await searchOnTv(option.service, option.search) : await typeOnTv(option.search, option.service));
-    } catch (e) {
-      toast((e as Error).message, "error");
-    }
-  };
   return (
     <Sheet open onClose={onClose}>
       <h2 className="sheet-title">
@@ -188,11 +182,9 @@ function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Gam
             ? "Live games are usually right on the home screen. If not, open Search and:"
             : "Open the app's Search, then:"}
       </p>
-      {canSearch && <p className="muted small">If it asks, pick your profile with the arrows below. Once its Home screen shows, tap Search.</p>}
+      {canSearch && <p className="muted small">Pick your profile with the arrows below if it asks, then go to Search. With the keyboard on its first letter, tap Type. Tap Stop once it pops up.</p>}
       <MiniRemote />
-      <button className="btn primary wide" onClick={type}>
-        <Icon name={canSearch ? "search" : "keyboard"} size={18} /> {canSearch ? "Search for" : "Type"} “{option.search}”{canSearch ? "" : " on TV"}
-      </button>
+      <TypeTitleButton service={option.service} text={option.search} canSearch={canSearch} />
     </Sheet>
   );
 }

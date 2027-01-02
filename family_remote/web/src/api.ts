@@ -208,7 +208,7 @@ export async function typeOnTv(text: string, service?: string | null): Promise<s
   return r.mode === "keys" ? `Typing “${r.typed}” on the TV…` : "Typed on TV";
 }
 
-/** "Search for …": go to the app's Search screen and type there (the app must be on its Home screen). */
+/** "Type …" for a show or game: the person has the app's Search screen open; the server spells the title there. */
 export async function searchOnTv(service: string, text: string): Promise<string> {
   const r = await api.post<{ mode: "typed" | "keys"; typed?: string; seconds: number }>("/api/tv/search", { service, text });
   return `Searching for “${r.typed ?? text}”…`;
