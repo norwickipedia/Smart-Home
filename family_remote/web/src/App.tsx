@@ -6,16 +6,16 @@ import { Toast } from "./components/Toast";
 import { Icon } from "./components/Icon";
 import { HomeTab } from "./tabs/HomeTab";
 import { RemoteTab } from "./tabs/RemoteTab";
-import { ShowsTab } from "./tabs/ShowsTab";
+import { AutomationsTab } from "./tabs/AutomationsTab";
 import { MyListTab } from "./tabs/MyListTab";
-import { SportsTab } from "./tabs/SportsTab";
+import { WatchTab } from "./tabs/WatchTab";
 
-type Tab = "home" | "remote" | "shows" | "sports" | "list";
+type Tab = "home" | "remote" | "shows" | "auto" | "list";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "home", label: "Home", icon: "home" },
   { id: "remote", label: "Remote", icon: "remote" },
   { id: "shows", label: "Shows", icon: "film" },
-  { id: "sports", label: "Sports", icon: "trophy" },
+  { id: "auto", label: "Automations", icon: "clock" },
   { id: "list", label: "My List", icon: "heart" },
 ];
 
@@ -29,7 +29,15 @@ export interface Session {
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem("fr:tab") as Tab) || "home");
+  const [tab, setTab] = useState<Tab>(() => {
+    const saved = localStorage.getItem("fr:tab");
+    // Sports used to be its own tab; it's now a page inside Shows.
+    if (saved === "sports") {
+      localStorage.setItem("fr:watchSub", "sports");
+      return "shows";
+    }
+    return TABS.some((t) => t.id === saved) ? (saved as Tab) : "home";
+  });
   const live = useStore((s) => s.live);
 
   const refreshSession = useCallback(async () => {
@@ -63,8 +71,8 @@ export default function App() {
       <main className="content">
         {tab === "home" && <HomeTab session={session} onSessionChange={refreshSession} />}
         {tab === "remote" && <RemoteTab />}
-        {tab === "shows" && <ShowsTab />}
-        {tab === "sports" && <SportsTab />}
+        {tab === "shows" && <WatchTab />}
+        {tab === "auto" && <AutomationsTab session={session} onSessionChange={refreshSession} />}
         {tab === "list" && <MyListTab />}
       </main>
       <nav className="tabbar">

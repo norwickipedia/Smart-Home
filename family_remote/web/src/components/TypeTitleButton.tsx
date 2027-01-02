@@ -57,7 +57,7 @@ export function TypeTitleButton({ service, text, canSearch }: { service: string;
   }
   return (
     <button className="btn primary wide" onClick={type}>
-      <Icon name="keyboard" size={18} /> Type “{text}”{canSearch ? "" : " on TV"}
+      <Icon name="keyboard" size={18} /> Start typing “{text}”
     </button>
   );
 }

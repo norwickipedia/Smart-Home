@@ -41,7 +41,8 @@ export class Watchmode {
 
   private async get(path: string): Promise<any> {
     const sep = path.includes("?") ? "&" : "?";
-    const res = await this.fetchImpl(`https://api.watchmode.com${path}${sep}apiKey=${encodeURIComponent(this.apiKey)}`);
+    // Short limit: Play waits on this before opening the app, and falls back to opening it without a link.
+    const res = await this.fetchImpl(`https://api.watchmode.com${path}${sep}apiKey=${encodeURIComponent(this.apiKey)}`, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) throw new Error(`Watchmode ${res.status}`);
     return res.json();
   }

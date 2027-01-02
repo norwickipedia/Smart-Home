@@ -40,12 +40,6 @@ export class MockTv implements TvBackend {
   async sendText(text: string) {
     this.log.push({ type: "text", text });
   }
-  async moveCursor(dx: number, dy: number) {
-    this.log.push({ type: "move", dx, dy });
-  }
-  async click() {
-    this.log.push({ type: "click" });
-  }
   async launch(req: LaunchRequest) {
     this.log.push({ type: "launch", ...req });
     this.s.currentService = SERVICES.find((s) => s.tizenAppIds.includes(req.appId))?.id ?? null;

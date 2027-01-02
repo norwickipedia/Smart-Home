@@ -11,9 +11,10 @@ import { SamsungTv } from "../src/tv/samsung.js";
  * or stay silent (as if its Allow prompt were up).
  */
 function fakeTv() {
-  const state = { on: false, mode: "accept" as "accept" | "rotate" | "silent", connects: 0 };
+  const state = { on: false, mode: "accept" as "accept" | "rotate" | "silent", connects: 0, dropNext: 0, sockets: [] as any[] };
   const http: Server = createServer((req, res) => {
-    if (!state.on) {
+    if (!state.on || state.dropNext > 0) {
+      if (state.dropNext > 0) state.dropNext--;
       req.socket.destroy();
       return;
     }
@@ -23,6 +24,7 @@ function fakeTv() {
   const wss = new WebSocketServer({ server: http });
   wss.on("connection", (ws, req) => {
     state.connects++;
+    state.sockets.push(ws);
     const sent = new URL(req.url!, "http://x").searchParams.get("token");
     if (state.mode === "silent") return;
     const token = state.mode === "rotate" ? `new-${state.connects}` : sent || "tok1";
@@ -109,5 +111,31 @@ describe("pairing around power-on", () => {
     t.state.mode = "rotate";
     await tv.connect();
     expect(JSON.parse(readFileSync(join(dataDir, "tv-token.json"), "utf8")).token).toBe("new-1");
+  });
+
+  it("a slow answer from the TV doesn't drop the connection or restart the start-up wait", async () => {
+    const { t, tv } = await setup("tok1");
+    t.state.on = true;
+    tv.startPolling(100);
+    await sleep(300);
+    expect(tv.status().pairing).toBe("paired");
+    t.state.dropNext = 2; // two checks in a row go unanswered
+    await sleep(350);
+    expect(tv.status()).toMatchObject({ power: "on", pairing: "paired", starting: false });
+    expect(t.state.connects).toBe(1);
+  });
+
+  it("notices a connection that has quietly died and opens a fresh one", async () => {
+    const { t, tv } = await setup("tok1");
+    Object.assign(tv, { heartbeatMs: 100 });
+    t.state.on = true;
+    await tv.ensureConnected();
+    for (const ws of t.state.sockets) (ws as any)._socket.pause(); // the TV stops answering pings
+    await sleep(350);
+    expect(tv.status().pairing).toBe("disconnected");
+    for (const ws of t.state.sockets) (ws as any)._socket.resume();
+    await tv.ensureConnected();
+    expect(tv.status().pairing).toBe("paired");
+    expect(t.state.connects).toBe(2);
   });
 });

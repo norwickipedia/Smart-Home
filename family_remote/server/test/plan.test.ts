@@ -43,6 +43,12 @@ describe("house design checks", () => {
     expect(p.items[0]!.entity_id).toBe("light.lamp");
   });
 
+  it("keeps outdoor rooms like a porch", () => {
+    const p = validatePlan({ ...good, rooms: [{ ...good.rooms[0], outdoor: true }, { ...good.rooms[0], id: "r2", outdoor: "yes" }] });
+    expect(p.rooms[0]!.outdoor).toBe(true);
+    expect(p.rooms[1]!.outdoor).toBeUndefined();
+  });
+
   it("keeps rooms that are open to the floor above", () => {
     const p = validatePlan({ ...good, rooms: [{ ...good.rooms[0], openAbove: true }] });
     expect(p.rooms[0]!.openAbove).toBe(true);
@@ -56,6 +62,9 @@ describe("house design checks", () => {
     expect(p.doors[1]!.style).toBeUndefined();
     expect(p.doors[1]!.color).toBeUndefined();
     expect(p.doors[2]!.style).toBeUndefined();
+    const w = validatePlan({ ...good, doors: [{ ...door, kind: "window", shutters: true }, { ...door, id: "d2", shutters: true }] });
+    expect(w.doors[0]!.shutters).toBe(true);
+    expect(w.doors[1]!.shutters).toBeUndefined();
     expect(() => validatePlan({ ...good, doors: [{ ...door, color: "green" }] })).toThrow(/door colour/);
   });
 
@@ -63,6 +72,7 @@ describe("house design checks", () => {
     const p = validatePlan({ ...good, exterior: { siding: "#E8E1D0", trim: "#ffffff", roof: "#a89a84" } });
     expect(p.exterior).toEqual({ siding: "#e8e1d0", trim: "#ffffff", roof: "#a89a84" });
     expect(validatePlan(good).exterior).toBeUndefined();
+    expect(validatePlan({ ...good, exterior: { siding: "#ffffff", trim: "#ffffff", roof: "#000000", shutters: "#2F5E3E" } }).exterior!.shutters).toBe("#2f5e3e");
     expect(() => validatePlan({ ...good, exterior: { siding: "red", trim: "#ffffff", roof: "#000000" } })).toThrow(/siding colour/);
   });
 

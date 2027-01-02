@@ -86,6 +86,7 @@ export class Tmdb implements Catalog {
       const sep = path.includes("?") ? "&" : "?";
       const url = `https://api.themoviedb.org/3${path}${isBearer ? "" : `${sep}api_key=${encodeURIComponent(this.apiKey)}`}`;
       const res = await this.fetchImpl(url, {
+        signal: AbortSignal.timeout(10_000),
         headers: isBearer ? { Authorization: `Bearer ${this.apiKey}`, accept: "application/json" } : { accept: "application/json" },
       });
       if (!res.ok) throw new Error(`TMDB ${res.status} for ${path.split("?")[0]}`);

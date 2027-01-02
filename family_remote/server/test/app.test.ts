@@ -122,6 +122,46 @@ describe("API", () => {
     expect((await ctx.app.inject({ url: "/api/house", cookies: { fr_session: family } })).json().plan.rooms).toEqual([]);
   });
 
+  it("tells admins about new devices that aren't in the drawn house yet", async () => {
+    const family = (await ctx.login("1234")).cookie!;
+    const admin = (await ctx.login("9999")).cookie!;
+    const list = async () => (await ctx.app.inject({ url: "/api/home/new-devices", cookies: { fr_session: admin } })).json().devices;
+    expect((await ctx.app.inject({ url: "/api/home/new-devices", cookies: { fr_session: family } })).statusCode).toBe(403);
+    expect(await list()).toEqual([]); // first look: everything already there counts as known
+    const plan = { version: 1, wallHeight: 2.5, rooms: [{ id: "r1", name: "Kitchen", x: 0, z: 0, w: 4, d: 3, floor: "oak" }], doors: [], items: [] as object[] };
+    await ctx.app.inject({ method: "PUT", url: "/api/house/plan", cookies: { fr_session: admin }, payload: plan });
+    const plug = { entity_id: "switch.kitchen_plug", domain: "switch", name: "Kitchen Plug", state: "off", area_id: "kitchen", attributes: {} };
+    (ctx.home as any).entities.set(plug.entity_id, plug);
+    expect(await list()).toMatchObject([{ entity_id: "switch.kitchen_plug", name: "Kitchen Plug", area: "Kitchen" }]);
+    // Placing it in the design makes the note go away.
+    plan.items = [{ id: "i1", level: "ground", type: "lamp", x: 1, z: 1, w: 0.4, d: 0.4, rot: 0, entity_id: "switch.kitchen_plug" }];
+    expect((await ctx.app.inject({ method: "PUT", url: "/api/house/plan", cookies: { fr_session: admin }, payload: plan })).statusCode).toBe(200);
+    expect(await list()).toEqual([]);
+    // Or dismissing it.
+    plan.items = [];
+    await ctx.app.inject({ method: "PUT", url: "/api/house/plan", cookies: { fr_session: admin }, payload: plan });
+    expect(await list()).toHaveLength(1);
+    await ctx.app.inject({ method: "POST", url: "/api/home/new-devices/dismiss", cookies: { fr_session: admin }, payload: { entity_id: "switch.kitchen_plug" } });
+    expect(await list()).toEqual([]);
+  });
+
+  it("lets admins make automations and anyone run them", async () => {
+    const family = (await ctx.login("1234")).cookie!;
+    const admin = (await ctx.login("9999")).cookie!;
+    const body = { name: "Evening plugs", entity_ids: ["switch.coffee_maker"], times: [{ at: "17:00", action: "on" }, { at: "22:00", action: "off" }] };
+    const post = (cookie: string, payload: object) => ctx.app.inject({ method: "POST", url: "/api/automations", cookies: { fr_session: cookie }, payload });
+    expect((await post(family, body)).statusCode).toBe(403);
+    expect((await post(admin, { ...body, name: "" })).json().error).toBe("Give the automation a name");
+    const made = (await post(admin, body)).json().automation;
+    const list = (await ctx.app.inject({ url: "/api/automations", cookies: { fr_session: family } })).json().automations;
+    expect(list).toMatchObject([{ id: made.id, name: "Evening plugs", on: false }]);
+    const run = await ctx.app.inject({ method: "POST", url: `/api/automations/${made.id}/run`, cookies: { fr_session: family } });
+    expect(run.json()).toEqual({ ok: true, turned: "on" });
+    expect(ctx.home.getEntities().find((e) => e.entity_id === "switch.coffee_maker")!.state).toBe("on");
+    expect((await ctx.app.inject({ method: "DELETE", url: `/api/automations/${made.id}`, cookies: { fr_session: family } })).statusCode).toBe(403);
+    expect((await ctx.app.inject({ method: "DELETE", url: `/api/automations/${made.id}`, cookies: { fr_session: admin } })).statusCode).toBe(200);
+  });
+
   it("guards house setup with the admin PIN", async () => {
     const family = (await ctx.login("1234")).cookie!;
     const admin = (await ctx.login("9999")).cookie!;

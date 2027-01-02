@@ -73,6 +73,21 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [config, entities]);
 
+  // Admins: devices added to Home Assistant since, that aren't in the drawn house yet.
+  const [newDevices, setNewDevices] = useState<NewDevice[]>([]);
+  const planKey = hasPlan && plan ? plan.items.map((i) => i.entity_id ?? "").join(",") : "";
+  useEffect(() => {
+    if (!session.admin || !hasPlan || designing) return;
+    api
+      .get<{ devices: NewDevice[] }>("/api/home/new-devices")
+      .then((r) => setNewDevices(r.devices))
+      .catch(() => setNewDevices([]));
+  }, [session.admin, hasPlan, designing, planKey, Object.keys(entities).length]);
+  const dismissNew = (id: string) => {
+    setNewDevices((list) => list.filter((d) => d.entity_id !== id));
+    api.post("/api/home/new-devices/dismiss", { entity_id: id }).catch(() => undefined);
+  };
+
   if (!info || !config) return <div className="house-loading">Loading…</div>;
 
   const designer = designing && (
@@ -129,7 +144,7 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
   const modelUrl = `/api/house/model.glb?v=${encodeURIComponent(info.model.updatedAt ?? "")}`;
 
   return (
-    <div className="house">
+    <div className={`house ${session.admin && hasPlan && newDevices.length > 0 ? "has-note" : ""}`}>
       <div className="house-canvas">
         <Canvas
           frameloop="demand"
@@ -212,6 +227,28 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
         )}
       </div>
 
+      {session.admin && hasPlan && newDevices.length > 0 && (
+        <div className="new-devices">
+          {newDevices.slice(0, 3).map((d) => (
+            <div key={d.entity_id} className="new-device-note">
+              <Icon name={iconForEntity(d.domain, "off")} size={20} />
+              <p className="grow">
+                A new {deviceKind(d)} was added{d.area ? ` to ${d.area}` : ""}: <b>{d.name}</b>. Please add it to the 3D view.
+              </p>
+              <div className="row gap">
+                <button className="chip active" onClick={() => setDesigning(true)}>
+                  <Icon name="edit" size={16} /> Add it
+                </button>
+                <button className="chip" onClick={() => dismissNew(d.entity_id)} aria-label={`Don't remind me about ${d.name}`}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
+          {newDevices.length > 3 && <p className="muted small">…and {newDevices.length - 3} more new devices.</p>}
+        </div>
+      )}
+
       {editing && !hasPlan && (
         <div className="edit-panel">
           {selected ? (
@@ -249,6 +286,40 @@ export default function HouseView({ session, onSessionChange, onDetails }: { ses
       {designer}
     </div>
   );
+}
+
+interface NewDevice {
+  entity_id: string;
+  name: string;
+  domain: string;
+  area: string | null;
+}
+
+/** "smart plug", "light", … for the new-device note. */
+function deviceKind(d: NewDevice): string {
+  const n = d.name.toLowerCase();
+  switch (d.domain) {
+    case "switch":
+      return /plug|outlet/.test(n) || d.entity_id.includes("plug") ? "smart plug" : "switch";
+    case "light":
+      return "light";
+    case "fan":
+      return "fan";
+    case "lock":
+      return "lock";
+    case "cover":
+      return /garage/.test(n) ? "garage door" : "blind or door";
+    case "climate":
+      return "thermostat";
+    case "media_player":
+      return "TV or speaker";
+    case "binary_sensor":
+      return "sensor";
+    case "camera":
+      return "camera";
+    default:
+      return "device";
+  }
 }
 
 /** The storey whose walls the cut slider is currently slicing through. */

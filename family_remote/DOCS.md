@@ -119,7 +119,7 @@ Samsung TVs only accept typed text while the **TV's own** keyboard is on screen.
 
 After that, **Type "…" on TV** works for that app. Open the app's search first, with the highlight on the keyboard's first key.
 
-**Playing a show on Hulu, Disney+ or Prime Video:** tap **Play**. The app reopens on the TV. Pick your profile with the arrows in the panel if it asks, then go to the app's **Search** screen yourself. With the keyboard on its first letter (A on Hulu and Prime Video, the space bar on Disney+), tap **Type "…"**. The title is spelled out a letter at a time. As soon as the show pops up in the suggestions, tap **Stop typing**. Pressing any button on the phone's remote stops the typing too.
+**Playing a show on Hulu, Disney+ or Prime Video:** tap **Play**. The phone says **Launching Hulu…** while the app reopens on the TV. Once it's open, the panel lists the steps: pick your profile with the arrows in the panel if it asks, then go to the app's **Search** screen yourself and leave the highlight where it starts (A on Hulu and Prime Video, the space bar on Disney+). Then tap **Start typing "…"**. The title is spelled out a letter at a time. As soon as the show pops up in the suggestions, tap **Stop typing**. Pressing any button on the phone's remote stops the typing too.
 
 ## 7. Sports
 
@@ -129,7 +129,7 @@ The Sports tab lists games from ESPN's public schedule (no account needed), with
 - Tap a service button on a game and the TV opens that app. Then:
   - **Prime Video**: live games are usually right on its home screen.
   - **Hulu + Live TV**: go to the Live/Guide section and pick the channel, or tap **Type "ESPN" on TV** in its search.
-  - **Disney+ (ESPN+ games)**: tap **Type "<teams>" on TV** in the app's search.
+  - **Disney+ (ESPN+ games)** and **Prime Video**: the same steps as a show; it types the home team's name (for example "Chiefs").
 - Only national broadcasts are shown. Local channels and regional sports networks depend on where you live.
 
 ## 8. Using it away from home (later)
@@ -155,3 +155,20 @@ No app changes are needed: phones only ever talk to the Pi.
 | Typing picks the wrong letters | Open the app's search with the highlight on the start key before tapping Type. If it's still off, fix the rows or choose **Slow** in the keyboard setup. |
 | Sports says it couldn't load the schedule | ESPN's feed is briefly down or changed. Try again later; the rest of the app is unaffected. |
 | 3D house is slow | Re-export the scan with fewer details, or scan one floor at a time. |
+
+## New devices and the 3D view
+
+When a device is added in Home Assistant after the add-on first started (say a smart plug in the kitchen) and you have a drawn house, admins see a note under the 3D view: "A new smart plug was added to Kitchen… Please add it to the 3D view." Tap **Add it** to open the designer, place it, and save. The note goes away once the device is in the design, or tap **Dismiss**. Rooms and devices changed in Home Assistant show up in the app within a couple of seconds; no restart needed.
+
+Rooms in the designer can be set to **Outside** (a porch or deck): no walls, floor or ceiling are drawn for them, but devices can still be placed there.
+
+## Automations
+
+The **Automations** tab switches devices on and off at set times, every day: for example four plugs on at 5:00 PM and off at 10:00 PM.
+
+- Tap the green **Create automation** button (admin PIN needed), give it a name, pick the devices, and add times. Each time has a slider, AM/PM, and whether it turns the devices **on** or **off**.
+- Tap an automation's name to run it now: if any of its devices are on it turns them all off, otherwise it turns them all on. Anyone can do this.
+- **Edit** changes or deletes it, or pauses its times.
+- The add-on runs them itself (look for `[auto]` lines in the Log), using the Pi's clock, so the phone doesn't need to be open.
+
+Sports is now a page at the top of the **Shows** tab.

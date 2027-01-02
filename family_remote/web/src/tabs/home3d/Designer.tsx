@@ -1324,7 +1324,8 @@ const PREVIEW_CONFIG: HouseConfig = { markers: [], camera: null, cutaway: null, 
 
 function Preview3D({ plan, level }: { plan: HousePlan; level: string }) {
   const [bounds, setBounds] = useState<ModelBounds | null>(null);
-  const top = plan.levels.length * (plan.wallHeight + SLAB);
+  // The slider reaches the top of the whole model (roofs and chimney included), not just the walls.
+  const top = Math.max(plan.levels.length * (plan.wallHeight + SLAB), bounds ? bounds.height + 0.1 : 0);
   // Start at the storey being edited, with walls cut low enough to see the furniture.
   const [cut, setCut] = useState(() => levelElevation(plan, level) + Math.min(1.6, plan.wallHeight));
   const controls = useRef<any>(null);
@@ -1537,6 +1538,18 @@ function Inspector({
           </div>
           <small className="muted">Open to above: no ceiling or roof over this room, for a two-storey foyer or great room.</small>
         </label>
+        <label className="field">
+          <span>Inside or outside</span>
+          <div className="segmented">
+            <button className={!r.outdoor ? "active" : ""} onClick={() => onUpdate({ outdoor: undefined })}>
+              Inside
+            </button>
+            <button className={r.outdoor ? "active" : ""} onClick={() => onUpdate({ outdoor: true })}>
+              Outside
+            </button>
+          </div>
+          <small className="muted">Outside: a porch or deck. No walls, floor or ceiling are drawn, but you can still put devices in it.</small>
+        </label>
         <div className="inspector-actions">
           <button className="btn small" onClick={onDuplicate}>
             Duplicate
@@ -1568,8 +1581,8 @@ function Inspector({
                     k.kind === "window"
                       ? { kind: k.kind, sill: d.sill ?? 0.9, height: d.height ?? 1.2, style: undefined, color: undefined }
                       : k.kind === "door"
-                        ? { kind: k.kind, sill: undefined, height: undefined }
-                        : { kind: k.kind, sill: undefined, height: undefined, style: undefined, color: undefined },
+                        ? { kind: k.kind, sill: undefined, height: undefined, shutters: undefined }
+                        : { kind: k.kind, sill: undefined, height: undefined, style: undefined, color: undefined, shutters: undefined },
                   )
                 }
                 title={k.hint}
@@ -1584,6 +1597,20 @@ function Inspector({
           <div className="field-row">
             <LengthField label="Off the floor" value={d.sill ?? 0.9} units={units} min={0} max={4} onChange={(v) => onUpdate({ sill: v })} />
             <LengthField label="Height" value={d.height ?? 1.2} units={units} min={0.2} max={4} onChange={(v) => onUpdate({ height: v })} />
+          </div>
+        )}
+        {d.kind === "window" && (
+          <div className="field">
+            <span>Shutters</span>
+            <div className="segmented">
+              <button className={!d.shutters ? "active" : ""} onClick={() => onUpdate({ shutters: undefined })}>
+                None
+              </button>
+              <button className={d.shutters ? "active" : ""} onClick={() => onUpdate({ shutters: true })}>
+                Shutters
+              </button>
+            </div>
+            <small className="muted">Shown on the outside, in the Shutter colour chosen under Outside (with nothing selected).</small>
           </div>
         )}
         {d.kind === "door" && (
@@ -1707,13 +1734,21 @@ const ROOF = [
   ["Black", "#2a2b2e"],
   ["Terracotta", "#a5583c"],
 ] as const;
+const SHUTTERS = [
+  ["Dark green", "#2f4a35"],
+  ["Black", "#25272b"],
+  ["Navy", "#2c3e5c"],
+  ["Burgundy", "#6b2a2a"],
+  ["Grey", "#6d7378"],
+  ["White", "#fbfbf8"],
+] as const;
 const DEFAULT_EXTERIOR = { siding: "#e9e0c9", trim: "#fbfbf8", roof: "#a99d88" };
 
 /** Siding, trim and roof colours for the outside of the house (or plain white walls and a grey roof). */
 function OutsideColours({ plan, onPlan }: { plan: HousePlan; onPlan: (p: HousePlan) => void }) {
   const ext = plan.exterior;
-  const set = (key: "siding" | "trim" | "roof", colour: string) => onPlan({ ...plan, exterior: { ...(ext ?? DEFAULT_EXTERIOR), [key]: colour } });
-  const row = (label: string, key: "siding" | "trim" | "roof", options: readonly (readonly [string, string])[]) => (
+  const set = (key: "siding" | "trim" | "roof" | "shutters", colour: string) => onPlan({ ...plan, exterior: { ...(ext ?? DEFAULT_EXTERIOR), [key]: colour } });
+  const row = (label: string, key: "siding" | "trim" | "roof" | "shutters", options: readonly (readonly [string, string])[]) => (
     <div className="outside-row">
       <small className="muted">{label}</small>
       <div className="swatches">
@@ -1739,6 +1774,7 @@ function OutsideColours({ plan, onPlan }: { plan: HousePlan; onPlan: (p: HousePl
           {row("Siding", "siding", SIDING)}
           {row("Trim", "trim", TRIM)}
           {row("Roof", "roof", ROOF)}
+          {row("Shutters", "shutters", SHUTTERS)}
         </>
       )}
       <small className="muted">Add a <b>Pitched roof</b> and <b>Chimney</b> from the Other group. Drag the Walls slider up in 3D to see the outside.</small>

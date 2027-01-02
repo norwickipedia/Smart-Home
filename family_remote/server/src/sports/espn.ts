@@ -110,7 +110,9 @@ export function toGame(e: any, league: League, enabled: string[], huluLiveTv: bo
   }
   const broadcasts = [...names];
 
-  const matchup = `${away.short} ${home.short}`;
+  // One team name: the apps' search finds a game by either team, but often not by both names together,
+  // and it's half as many letters to press on the TV.
+  const matchup = home.short;
   const watch: WatchOption[] = [];
   for (const ch of broadcasts) {
     for (const w of watchOptionsFor(ch, enabled, huluLiveTv)) {

@@ -18,6 +18,8 @@ export interface PlanRoom {
   floor: string;
   /** Open to the floor above (a two-storey foyer or great room): no ceiling or roof over it. */
   openAbove?: boolean;
+  /** Outside (a porch or deck): a named area for devices, with no walls, floor slab, ceiling or roof of its own. */
+  outdoor?: boolean;
 }
 
 /**
@@ -40,6 +42,8 @@ export interface PlanDoor {
   style?: "slider" | "garage";
   /** Doors only: the door's colour (hex). Missing: white. */
   color?: string;
+  /** Windows only: shutters either side, on the outside, in the house's shutter colour. */
+  shutters?: boolean;
 }
 
 /** A free-standing straight wall from a to b (in addition to the walls around rooms). */
@@ -83,6 +87,8 @@ export interface PlanExterior {
   siding: string;
   trim: string;
   roof: string;
+  /** Colour of window shutters (on windows that have them turned on). */
+  shutters?: string;
 }
 
 function hex(v: unknown, what: string) {
@@ -180,6 +186,7 @@ export function validatePlan(input: unknown): HousePlan {
     points: outline(r),
     floor: (FLOORS as readonly string[]).includes(String(r.floor)) ? String(r.floor) : "oak",
     ...(r.openAbove === true ? { openAbove: true } : {}),
+    ...(r.outdoor === true ? { outdoor: true } : {}),
   }));
   const point = (p: unknown, what: string): [number, number] => {
     if (!Array.isArray(p) || p.length !== 2) throw new PlanError(`bad ${what}`);
@@ -201,6 +208,7 @@ export function validatePlan(input: unknown): HousePlan {
     angle: d.angle === undefined ? (d.axis === "z" ? 90 : 0) : ((num(d.angle, "door angle", -720, 720) % 360) + 360) % 360,
     kind: (d.kind === "doorway" || d.kind === "opening" || d.kind === "window" ? d.kind : "door") as PlanDoor["kind"],
     ...(d.kind === "window" ? { sill: num(d.sill ?? 0.9, "window sill", 0, 4), height: num(d.height ?? 1.2, "window height", 0.2, 4) } : {}),
+    ...(d.kind === "window" && d.shutters === true ? { shutters: true } : {}),
     ...((d.kind ?? "door") === "door" && (d.style === "slider" || d.style === "garage") ? { style: d.style as "slider" | "garage" } : {}),
     ...((d.kind ?? "door") === "door" && d.color != null ? { color: hex(d.color, "door") } : {}),
   }));
@@ -224,7 +232,7 @@ export function validatePlan(input: unknown): HousePlan {
   if (o.exterior != null) {
     const e = o.exterior as Record<string, unknown>;
     if (typeof e !== "object") throw new PlanError("outside colours are missing");
-    exterior = { siding: hex(e.siding, "siding"), trim: hex(e.trim, "trim"), roof: hex(e.roof, "roof") };
+    exterior = { siding: hex(e.siding, "siding"), trim: hex(e.trim, "trim"), roof: hex(e.roof, "roof"), ...(e.shutters != null ? { shutters: hex(e.shutters, "shutter") } : {}) };
   }
   return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, walls, doors, items, ...(exterior ? { exterior } : {}) };
 }

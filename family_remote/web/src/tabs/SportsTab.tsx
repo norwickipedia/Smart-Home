@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Game } from "../api";
-import { TypeTitleButton } from "../components/TypeTitleButton";
 import { Icon } from "../components/Icon";
-import { MiniRemote } from "../components/MiniRemote";
+import { LaunchPanel, type LaunchState, LAUNCH_TIMEOUT_MS } from "../components/LaunchPanel";
 import { Sheet } from "../components/Sheet";
-import { toast, useStore } from "../store";
+import { useStore } from "../store";
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -20,7 +19,6 @@ function days() {
 }
 
 export function SportsTab() {
-  const services = useStore((s) => s.services);
   const leagues = useStore((s) => s.leagues);
   const dayList = useMemo(days, []);
   const today = dayList[1]!.date;
@@ -29,7 +27,7 @@ export function SportsTab() {
   const [mineOnly, setMineOnly] = useState(() => localStorage.getItem("fr:sportsMine") !== "0");
   const [games, setGames] = useState<Game[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [watching, setWatching] = useState<{ game: Game; option: Game["watch"][number]; canSearch: boolean } | null>(null);
+  const [watching, setWatching] = useState<Watching | null>(null);
 
   useEffect(() => localStorage.setItem("fr:sportsMine", mineOnly ? "1" : "0"), [mineOnly]);
 
@@ -58,13 +56,13 @@ export function SportsTab() {
   const hiddenCount = (games ?? []).filter((g) => (league === "all" || g.league === league) && g.watch.length === 0).length;
 
   const watch = async (game: Game, option: Game["watch"][number]) => {
-    const svc = services.find((s) => s.id === option.service);
+    // Show the sheet straight away ("Launching Hulu…"), then the steps once the TV has opened the app.
+    setWatching({ game, option, state: { status: "launching" } });
     try {
-      toast(`Opening ${svc?.name ?? option.service}…`);
-      const r = await api.post<{ canSearch: boolean }>("/api/tv/launch", { service: option.service, fresh: true });
-      setWatching({ game, option, canSearch: r.canSearch });
+      const r = await api.post<{ canSearch: boolean }>("/api/tv/launch", { service: option.service, fresh: true }, LAUNCH_TIMEOUT_MS);
+      setWatching((w) => (w && w.game === game && w.option === option ? { ...w, state: { status: "ready", canSearch: r.canSearch } } : w));
     } catch (e) {
-      toast((e as Error).message, "error");
+      setWatching((w) => (w && w.game === game && w.option === option ? { ...w, state: { status: "error", message: (e as Error).message } } : w));
     }
   };
 
@@ -110,7 +108,7 @@ export function SportsTab() {
       </div>
       {mineOnly && hiddenCount > 0 && shown.length > 0 && <p className="muted small center">{hiddenCount} more not on your services</p>}
 
-      <WatchSheet watching={watching} onClose={() => setWatching(null)} />
+      <WatchSheet watching={watching} onClose={() => setWatching(null)} onRetry={(w) => watch(w.game, w.option)} />
     </div>
   );
 }
@@ -163,28 +161,25 @@ function TeamLogo({ team }: { team: Game["home"] }) {
   return <img src={team.logo} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
-function WatchSheet({ watching, onClose }: { watching: { game: Game; option: Game["watch"][number]; canSearch: boolean } | null; onClose: () => void }) {
+type Watching = { game: Game; option: Game["watch"][number]; state: LaunchState };
+
+function WatchSheet({ watching, onClose, onRetry }: { watching: Watching | null; onClose: () => void; onRetry: (w: Watching) => void }) {
   const services = useStore((s) => s.services);
   if (!watching) return null;
-  const { game, option, canSearch } = watching;
+  const { game, option, state } = watching;
   const svc = services.find((s) => s.id === option.service);
   const findChannel = option.search === option.channel;
+  const intro = findChannel
+    ? `You can also go to Live TV / Guide and pick ${option.channel}.`
+    : option.service === "prime"
+      ? "Live games are often right on Prime Video's home screen too."
+      : undefined;
   return (
     <Sheet open onClose={onClose}>
       <h2 className="sheet-title">
         {game.away.short} at {game.home.short}
       </h2>
-      <p className="muted">
-        {svc?.name} is opening on the TV.{" "}
-        {findChannel
-          ? `Go to Live TV / Guide and pick ${option.channel}, or open Search and:`
-          : option.service === "prime"
-            ? "Live games are usually right on the home screen. If not, open Search and:"
-            : "Open the app's Search, then:"}
-      </p>
-      {canSearch && <p className="muted small">Pick your profile with the arrows below if it asks, then go to Search. With the keyboard on its first letter, tap Type. Tap Stop once it pops up.</p>}
-      <MiniRemote />
-      <TypeTitleButton service={option.service} text={option.search} canSearch={canSearch} />
+      <LaunchPanel state={state} serviceId={option.service} serviceName={svc?.name ?? option.service} text={option.search} intro={intro} onRetry={() => onRetry(watching)} />
     </Sheet>
   );
 }

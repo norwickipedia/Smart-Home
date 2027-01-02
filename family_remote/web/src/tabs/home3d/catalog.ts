@@ -44,13 +44,25 @@ function stairRail(x: number, d: number, steps: number, rise: number, base: numb
 
 /** Steps in a half flight (to or from a landing halfway up). */
 const HALF_STEPS = 8;
+/** A high landing: 13 of the 16 steps up, about 55 cm below the next floor, then 3 more steps. */
+export const HIGH_LANDING = { risers: 13, of: 16, thick: 0.3 };
+/** Height of the top of a High landing above its floor. */
+export const highLandingTop = (h: number) => ((h + 0.2) * HIGH_LANDING.risers) / HIGH_LANDING.of;
 
 /** A straight railing along x, w long, standing at height y. */
-function railingParts(w: number, y = 0, z = 0): Part[] {
-  const parts: Part[] = [box([w, 0.05, 0.07], [0, y + 0.93, z], C.wood), box([w, 0.04, 0.04], [0, y + 0.08, z], C.white)];
-  for (const x of [-w / 2 + 0.03, w / 2 - 0.03]) parts.push(box([0.07, 0.95, 0.07], [x, y + 0.475, z], C.white));
-  const n = Math.min(60, Math.max(1, Math.round(w / 0.12)));
-  for (let i = 1; i < n; i++) parts.push(cyl(0.012, 0.82, [-w / 2 + (w * i) / n, y + 0.49, z], C.white, undefined, 8));
+function railingParts(w: number, y = 0, z = 0, x0 = 0, top: string = C.wood): Part[] {
+  const parts: Part[] = [box([w, 0.05, 0.07], [x0, y + 0.93, z], top), box([w, 0.04, 0.04], [x0, y + 0.08, z], C.white)];
+  for (const x of [-w / 2 + 0.03, w / 2 - 0.03]) parts.push(box([0.07, 0.95, 0.07], [x0 + x, y + 0.475, z], C.white));
+  const n = Math.min(80, Math.max(1, Math.round(w / 0.12)));
+  for (let i = 1; i < n; i++) parts.push(cyl(0.012, 0.82, [x0 - w / 2 + (w * i) / n, y + 0.49, z], C.white, undefined, 8));
+  return parts;
+}
+
+/** The same railing running front to back (along z), d long, at x. */
+function railingAlongZ(d: number, y: number, x: number, z0 = 0): Part[] {
+  const parts: Part[] = [box([0.07, 0.05, d], [x, y + 0.93, z0], C.white), box([0.04, 0.04, d], [x, y + 0.08, z0], C.white)];
+  const n = Math.min(80, Math.max(1, Math.round(d / 0.12)));
+  for (let i = 1; i < n; i++) parts.push(cyl(0.012, 0.82, [x, y + 0.49, z0 - d / 2 + (d * i) / n], C.white, undefined, 8));
   return parts;
 }
 
@@ -342,6 +354,59 @@ export const CATALOG: CatalogItem[] = [
     },
   },
   {
+    type: "stairs_to_high_landing",
+    label: "Stairs up to a high landing",
+    group: "Other",
+    w: 1.0,
+    d: 3.25,
+    icon: "up",
+    markerY: (h) => h / 2,
+    // A long straight flight (13 steps) to a High landing just below the next floor; handrail on the right.
+    parts: (w, d, h) => {
+      const n = HIGH_LANDING.risers;
+      const rise = (h + 0.2) / HIGH_LANDING.of;
+      const run = d / n;
+      const steps = Array.from({ length: n }, (_, i) => box([w, rise * (i + 1), run], [0, (rise * (i + 1)) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood));
+      return [...steps, ...stairRail(w / 2 - 0.04, d, n, rise, 0)];
+    },
+  },
+  {
+    type: "landing_high",
+    label: "High landing",
+    group: "Other",
+    w: 1.5,
+    d: 1.0,
+    icon: "grid",
+    markerY: (h) => highLandingTop(h),
+    // A platform three steps below the next floor. Walls underneath stop below it.
+    parts: (w, d, h) => {
+      const top = highLandingTop(h);
+      const t = HIGH_LANDING.thick;
+      return [box([w, t - 0.04, d], [0, top - t / 2 - 0.02, 0], C.white), box([w + 0.02, 0.04, d + 0.02], [0, top - 0.02, 0], C.lightWood)];
+    },
+  },
+  {
+    type: "steps_from_high_landing",
+    label: "Steps up from a high landing",
+    group: "Other",
+    w: 1.5,
+    d: 0.6,
+    icon: "up",
+    markerY: (h) => h,
+    // The last three steps from a High landing to the floor: two treads, then the floor itself.
+    parts: (w, d, h) => {
+      const rise = (h + 0.2) / HIGH_LANDING.of;
+      const base = highLandingTop(h);
+      const n = HIGH_LANDING.of - HIGH_LANDING.risers - 1;
+      const run = d / n;
+      const bottom = base - HIGH_LANDING.thick;
+      return Array.from({ length: n }, (_, i) => {
+        const top = base + rise * (i + 1);
+        return box([w, top - bottom, run], [0, (top + bottom) / 2, d / 2 - run * (i + 0.5)], i % 2 ? C.wood : C.lightWood);
+      });
+    },
+  },
+  {
     type: "railing",
     label: "Railing",
     group: "Other",
@@ -394,7 +459,7 @@ export const CATALOG: CatalogItem[] = [
     // the front and back, overhanging the walls by 30 cm, with gable ends in the siding colour.
     parts: (w, d, h) => {
       const o = 0.3;
-      const rise = Math.min(3.5, (d / 2) * 0.55);
+      const rise = Math.min(4.5, (d / 2) * 0.75); // about a 9-in-12 pitch, like most colonials
       const slope = rise / (d / 2);
       const angle = Math.atan(slope);
       const base = h + ROOF_BASE;
@@ -403,11 +468,60 @@ export const CATALOG: CatalogItem[] = [
       const thick = 0.08;
       const midY = base + rise - (run / 2) * slope + thick / 2 / Math.cos(angle);
       return [
-        { kind: "prism", w, d, rise, at: [0, base, 0], color: OUTSIDE.siding, finish: "siding" },
+        // Gable ends flush with the outside face of the walls below (half a wall's thickness past the line).
+        { kind: "prism", w: w + 0.12, d: d + 0.12, rise: rise + 0.045, at: [0, base, 0], color: OUTSIDE.siding, finish: "siding" },
         { kind: "box", size: [w + o * 2, thick, len], at: [0, midY, run / 2 - 0.03], color: OUTSIDE.roof, tilt: angle, finish: "shingle" },
         { kind: "box", size: [w + o * 2, thick, len], at: [0, midY, -run / 2 + 0.03], color: OUTSIDE.roof, tilt: -angle, finish: "shingle" },
         box([w + o * 2 + 0.02, 0.06, 0.16], [0, base + rise + 0.07, 0], OUTSIDE.roof, "shingle"),
       ];
+    },
+  },
+  {
+    type: "porch",
+    label: "Covered porch",
+    group: "Other",
+    w: 6,
+    d: 1.8,
+    icon: "home",
+    markerY: () => 1,
+    // Put its back edge against an outside wall. A low deck with white railings and posts, steps down in the
+    // middle of the front, and a shingled roof sloping away from the house below the upstairs windows.
+    parts: (w, d, h) => {
+      const deck = 0.15; // low, so the front door is not hidden
+      const back = -d / 2;
+      const front = d / 2;
+      // The front edge lines up with the eaves of a pitched roof on the same floor (so a porch meets a garage
+      // roof at the same height); the back rises toward the wall, still below the upstairs windows.
+      const roofFront = h - 0.04;
+      const roofBack = h + 0.45;
+      const gap = Math.min(1.4, w / 3); // opening for the steps
+      const sideLen = w / 2 - gap / 2;
+      const parts: Part[] = [box([w, deck, d], [0, deck / 2, 0], C.white), box([w + 0.02, 0.04, d + 0.02], [0, deck - 0.02, 0], "#9c9a94", "paint")];
+      // Steps down in front of the opening.
+      parts.push(box([gap, deck * 0.66, 0.3], [0, (deck * 0.66) / 2, front + 0.15], "#9c9a94", "paint"), box([gap, deck * 0.33, 0.3], [0, (deck * 0.33) / 2, front + 0.45], "#9c9a94", "paint"));
+      // Railings: front (both sides of the steps) and the two ends.
+      parts.push(...railingParts(sideLen, deck, front - 0.06, -w / 2 + sideLen / 2, C.white), ...railingParts(sideLen, deck, front - 0.06, w / 2 - sideLen / 2, C.white));
+      parts.push(...railingAlongZ(d - 0.12, deck, -w / 2 + 0.04), ...railingAlongZ(d - 0.12, deck, w / 2 - 0.04));
+      // Posts holding up the roof: at the ends and about every 2.5 m.
+      // (None in the opening for the steps: a post goes either side of it instead.)
+      const posts = Math.max(2, Math.round(w / 2.5) + 1);
+      const xs = [-gap / 2 - 0.07, gap / 2 + 0.07];
+      for (let i = 0; i < posts; i++) {
+        const x = -w / 2 + 0.08 + ((w - 0.16) * i) / (posts - 1);
+        if (Math.abs(x) > gap / 2 + 0.6) xs.push(x);
+      }
+      for (const x of xs) parts.push(box([0.14, roofFront - deck, 0.14], [x, deck + (roofFront - deck) / 2, front - 0.08], C.white, "paint"));
+      // Beam along the front under the roof.
+      parts.push(box([w, 0.18, 0.16], [0, roofFront - 0.09, front - 0.08], C.white, "paint"));
+      // Shed roof from the wall down to the front, overhanging 25 cm.
+      const run = d + 0.25;
+      const slope = (roofBack - roofFront) / d;
+      const angle = Math.atan(slope);
+      const len = run / Math.cos(angle);
+      const midZ = back + run / 2;
+      // No overhang at the ends, so the roof stops flush against a wall or garage beside it.
+      parts.push({ kind: "box", size: [w, 0.08, len], at: [0, roofBack - (run / 2) * slope + 0.05, midZ], color: OUTSIDE.roof, tilt: angle, finish: "shingle" });
+      return parts;
     },
   },
   {
@@ -484,4 +598,3 @@ export const FLOORS: FloorFinish[] = [
   { id: "grass", label: "Grass", group: "Other", color: "#6e9b4f", line: "#5e8a42", pattern: "carpet", size: 0.5 },
 ];
 export const FLOOR_BY_ID: Record<string, FloorFinish> = Object.fromEntries(FLOORS.map((f) => [f.id, f]));
-export const FLOOR_COLOR: Record<string, string> = Object.fromEntries(FLOORS.map((f) => [f.id, f.color]));

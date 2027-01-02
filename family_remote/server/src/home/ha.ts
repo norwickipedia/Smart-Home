@@ -41,6 +41,8 @@ export function haWebSocketUrl(httpUrl: string): string {
  * Inside the add-on it uses the Supervisor proxy (ws://supervisor/core/websocket + SUPERVISOR_TOKEN);
  * for development point HA_URL / HA_TOKEN at your HA with a long-lived access token.
  */
+const REGISTRY_EVENTS: string[] = ["entity_registry_updated", "device_registry_updated", "area_registry_updated"];
+
 export class HomeAssistant implements HomeBackend {
   private ws?: WebSocket;
   private nextId = 1;
@@ -106,6 +108,8 @@ export class HomeAssistant implements HomeBackend {
         try {
           await this.loadAll();
           await this.send({ type: "subscribe_events", event_type: "state_changed" });
+          // New devices, rooms, and devices moved to another room: re-read the lists so they land in the right room.
+          for (const event_type of REGISTRY_EVENTS) await this.send({ type: "subscribe_events", event_type });
           console.log(`[ha] connected, ${this.entities.size} entities visible to the app`);
           void this.refreshForecasts();
           if (!this.forecastTimer) {
@@ -127,6 +131,10 @@ export class HomeAssistant implements HomeBackend {
       }
       case "event": {
         const ev = msg.event;
+        if (REGISTRY_EVENTS.includes(ev?.event_type)) {
+          this.scheduleReload();
+          return;
+        }
         if (ev?.event_type === "state_changed") {
           const ns: HaState | null = ev.data.new_state;
           if (!ns) {
@@ -153,6 +161,22 @@ export class HomeAssistant implements HomeBackend {
       this.pending.set(id, { resolve, reject });
       ws.send(JSON.stringify({ id, ...payload }));
     });
+  }
+
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Re-read rooms and devices shortly after Home Assistant reports a change (changes often come in bursts). */
+  private scheduleReload() {
+    if (this.reloadTimer) clearTimeout(this.reloadTimer);
+    this.reloadTimer = setTimeout(() => {
+      this.reloadTimer = null;
+      this.loadAll()
+        .then(() => {
+          console.log(`[ha] rooms or devices changed, reloaded: ${this.entities.size} entities`);
+          for (const ent of this.entities.values()) for (const l of this.listeners) l(ent);
+        })
+        .catch((err) => console.warn("[ha] reload after a registry change failed:", (err as Error).message));
+    }, 1500);
+    this.reloadTimer.unref?.();
   }
 
   private async loadAll() {

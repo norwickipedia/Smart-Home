@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { api, type Favorite, type Title, type TitleDetails } from "../api";
 import { getState, toast, useStore } from "../store";
 import { Icon } from "./Icon";
-import { MiniRemote } from "./MiniRemote";
+import { LaunchPanel, type LaunchState, LAUNCH_TIMEOUT_MS } from "./LaunchPanel";
 import { Sheet } from "./Sheet";
-import { TypeTitleButton } from "./TypeTitleButton";
 
 /** Show details + "Play on TV". */
 export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; onClose: () => void }) {
@@ -13,12 +12,12 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
   const [details, setDetails] = useState<TitleDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inList, setInList] = useState(false);
-  const [typeHint, setTypeHint] = useState<{ service: string; serviceId: string; text: string; canSearch: boolean } | null>(null);
+  const [launch, setLaunch] = useState<{ service: string; serviceId: string; text: string; state: LaunchState } | null>(null);
 
   useEffect(() => {
     setDetails(null);
     setError(null);
-    setTypeHint(null);
+    setLaunch(null);
     if (!title) return;
     api
       .get<TitleDetails>(`/api/shows/${title.mediaType}/${title.id}`)
@@ -37,16 +36,18 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
 
   const play = async (serviceId: string) => {
     const svc = services.find((s) => s.id === serviceId);
+    const base = { service: svc?.name ?? serviceId, serviceId, text: t.title };
+    // "Launching Hulu…" until the TV says the app is open, then the steps to search.
+    setLaunch({ ...base, state: { status: "launching" } });
     try {
-      toast(`Opening ${svc?.name}…`);
-      const r = await api.post<{ mode: "deeplink" | "app"; canSearch: boolean }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title });
-      if (r.mode === "app") setTypeHint({ service: svc?.name ?? serviceId, serviceId, text: t.title, canSearch: r.canSearch });
+      const r = await api.post<{ mode: "deeplink" | "app"; canSearch: boolean }>("/api/tv/play", { service: serviceId, mediaType: title.mediaType, tmdbId: title.id, title: t.title }, LAUNCH_TIMEOUT_MS);
+      if (r.mode === "app") setLaunch({ ...base, state: { status: "ready", canSearch: r.canSearch } });
       else {
         toast(`Playing on ${svc?.name}`);
         onClose();
       }
     } catch (e) {
-      toast((e as Error).message, "error");
+      setLaunch({ ...base, state: { status: "error", message: (e as Error).message } });
     }
   };
 
@@ -73,22 +74,11 @@ export function ShowSheet({ title, onClose }: { title: Title | Favorite | null; 
         {details?.overview && <p className="overview">{details.overview}</p>}
         {error && <p className="error">{error}</p>}
 
-        {typeHint ? (
-          <div className="type-hint">
-            {typeHint.canSearch ? (
-              <p>
-                <b>{typeHint.service}</b> is opening. Pick your profile with the arrows below if it asks, then go to its <b>Search</b> screen. With the keyboard on its first letter, tap:
-              </p>
-            ) : (
-              <p>
-                <b>{typeHint.service}</b> is opening. Use the arrows below to go to its search screen, then:
-              </p>
-            )}
-            <MiniRemote />
-            <TypeTitleButton service={typeHint.serviceId} text={typeHint.text} canSearch={typeHint.canSearch} />
-            <p className="muted small">Tap Stop once the show pops up in the suggestions. Using the remote also stops the typing.</p>
-            {!getState().deepLinks && <p className="muted small">Tip: add a free Watchmode key in the add-on settings to jump straight to shows on Netflix.</p>}
-          </div>
+        {launch ? (
+          <>
+            <LaunchPanel state={launch.state} serviceId={launch.serviceId} serviceName={launch.service} text={launch.text} onRetry={() => play(launch.serviceId)} />
+            {launch.state.status === "ready" && !getState().deepLinks && <p className="muted small">Tip: add a free Watchmode key in the add-on settings to jump straight to shows on Netflix.</p>}
+          </>
         ) : details ? (
           available.length > 0 ? (
             <div className="play-buttons">

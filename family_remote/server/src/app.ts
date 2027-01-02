@@ -11,6 +11,8 @@ import type { Watchmode } from "./catalog/watchmode.js";
 import { Favorites } from "./favorites.js";
 import { checkServiceCall, ServiceNotAllowedError, type HomeBackend } from "./home/entities.js";
 import { House, HouseConfigError, MAX_MODEL_BYTES } from "./home/house.js";
+import { NewDevices } from "./home/newDevices.js";
+import { AutomationError, Automations } from "./home/automations.js";
 import { PlanError } from "./home/plan.js";
 import { DEMO_MARKERS, makeSampleGlb } from "./demo/sampleGlb.js";
 import { SERVICES, actionTypeFor, getService, resolveApp, type InstalledApp, type ResolvedApp } from "./tv/apps.js";
@@ -19,6 +21,7 @@ import { BUILT_IN_KEYBOARDS, TEMPLATES, normalizeForLayout, planKeystrokes, vali
 import { JsonStore } from "./store.js";
 import type { Sports } from "./sports/espn.js";
 import { KEY_PATTERN, type TvBackend } from "./tv/types.js";
+import { sleep } from "./sleep.js";
 
 export interface AppDeps {
   dataDir: string;
@@ -42,6 +45,21 @@ export async function buildApp(deps: AppDeps) {
   const auth = new Auth(deps.dataDir, deps.familyPin, deps.adminPin);
   const favorites = new Favorites(deps.dataDir);
   const house = new House(deps.dataDir);
+  // Devices added to Home Assistant later on, for the "add it to your 3D view" note.
+  const newDevices = new NewDevices(deps.dataDir);
+  // Automations: "turn these plugs on at 5 PM and off at 10 PM", run by the add-on itself.
+  const automations = new Automations(deps.dataDir, deps.home);
+  app.addHook("onReady", async () => automations.start());
+  app.addHook("onClose", async () => automations.stop());
+  let newDevicesTimer: NodeJS.Timeout | null = null;
+  deps.home.onChange(() => {
+    if (newDevicesTimer) return;
+    newDevicesTimer = setTimeout(() => {
+      newDevicesTimer = null;
+      if (deps.home.connected) newDevices.update(deps.home.getEntities());
+    }, 2000);
+    newDevicesTimer.unref?.();
+  });
   const enabled = SERVICES.filter((s) => deps.services.includes(s.id));
 
   await app.register(cookie);
@@ -96,7 +114,7 @@ export async function buildApp(deps: AppDeps) {
         if (job.cancelled) break;
         await deps.tv.sendKey(k).catch(() => {});
         job.done++;
-        await new Promise((r) => setTimeout(r, layout.delayMs));
+        await sleep(layout.delayMs);
       }
       if (typing === job) typing = null;
     })();
@@ -206,6 +224,55 @@ export async function buildApp(deps: AppDeps) {
     });
 
     // ----- 3D house -----
+    // Automations. Everyone can see them and tap Run now; only admins can make, change or delete them.
+    const automationReply = (reply: FastifyReply, e: unknown) => {
+      if (e instanceof AutomationError) return reply.code(400).send({ error: e.message });
+      throw e;
+    };
+    api.get("/api/automations", async () => ({ automations: automations.list().map((a) => ({ ...a, on: automations.isOn(a) })) }));
+    api.post("/api/automations", { preHandler: requireAdmin }, async (req, reply) => {
+      try {
+        return { automation: automations.create(req.body) };
+      } catch (e) {
+        return automationReply(reply, e);
+      }
+    });
+    api.put<{ Params: { id: string } }>("/api/automations/:id", { preHandler: requireAdmin }, async (req, reply) => {
+      try {
+        return { automation: automations.update(req.params.id, req.body) };
+      } catch (e) {
+        return automationReply(reply, e);
+      }
+    });
+    api.delete<{ Params: { id: string } }>("/api/automations/:id", { preHandler: requireAdmin }, async (req) => {
+      automations.remove(req.params.id);
+      return { ok: true };
+    });
+    api.post<{ Params: { id: string } }>("/api/automations/:id/run", async (req, reply) => {
+      try {
+        return { ok: true, turned: await automations.runNow(req.params.id) };
+      } catch (e) {
+        if (e instanceof AutomationError) return reply.code(404).send({ error: e.message });
+        return reply.code(502).send({ error: `Home Assistant didn't do it: ${(e as Error).message}` });
+      }
+    });
+
+    // New devices that aren't in the drawn house yet (only when there is a drawn house). Admins place them.
+    api.get("/api/home/new-devices", { preHandler: requireAdmin }, async () => {
+      const entities = deps.home.getEntities();
+      if (deps.home.connected) newDevices.update(entities);
+      const plan = house.plan();
+      if (plan.rooms.length === 0) return { devices: [] };
+      const placed = new Set(plan.items.map((i) => i.entity_id).filter((id): id is string => Boolean(id)));
+      const areas = new Map(deps.home.getAreas().map((a) => [a.area_id, a.name]));
+      return { devices: newDevices.list(entities, placed).map((d) => ({ ...d, area: d.area_id ? (areas.get(d.area_id) ?? null) : null })) };
+    });
+    api.post<{ Body: { entity_id?: string } }>("/api/home/new-devices/dismiss", { preHandler: requireAdmin }, async (req) => {
+      const id = req.body?.entity_id;
+      newDevices.dismiss(typeof id === "string" ? id : undefined);
+      return { ok: true };
+    });
+
     api.get("/api/house", async () => ({ model: house.modelInfo(), config: house.config(), plan: house.plan() }));
 
     // The home designer's drawing (rooms, doors, furniture, linked lights). Admin only.
@@ -393,15 +460,6 @@ export async function buildApp(deps: AppDeps) {
         }
         if (!layout) throw new BadRequest("Set up this keyboard first");
         return pressLetters(layout, String(b.text ?? "abc").slice(0, 30));
-      }),
-    );
-    api.post(
-      "/api/tv/mouse",
-      tvAction(async (b) => {
-        if (b.click) return void (await deps.tv.click());
-        const dx = clamp(Number(b.dx), -500, 500);
-        const dy = clamp(Number(b.dy), -500, 500);
-        await deps.tv.moveCursor(dx, dy);
       }),
     );
     api.post(

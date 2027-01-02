@@ -3,6 +3,7 @@ import { JsonStore } from "../store.js";
 import type { InstalledApp } from "./apps.js";
 import type { ActionType, LaunchRequest, OpenResult, PairingState, TvBackend, TvStatus } from "./types.js";
 import { sendMagicPacket } from "./wol.js";
+import { sleep } from "../sleep.js";
 
 /** Builders for Tizen remote-control channel messages (exported for tests). */
 export const msg = {
@@ -15,11 +16,6 @@ export const msg = {
     params: { Cmd: Buffer.from(text, "utf8").toString("base64"), DataOfCmd: "base64", TypeOfRemote: "SendInputString" },
   }),
   textEnd: () => ({ method: "ms.remote.control", params: { TypeOfRemote: "SendInputEnd" } }),
-  move: (dx: number, dy: number) => ({
-    method: "ms.remote.control",
-    params: { Cmd: "Move", Position: { x: Math.round(dx), y: Math.round(dy), Time: String(Date.now()) }, TypeOfRemote: "ProcessMouseDevice" },
-  }),
-  click: () => ({ method: "ms.remote.control", params: { Cmd: "LeftClick", TypeOfRemote: "ProcessMouseDevice" } }),
   launch: (r: LaunchRequest) => ({
     method: "ms.channel.emit",
     params: {
@@ -78,6 +74,18 @@ export class SamsungTv implements TvBackend {
   connectWaitMs = 30_000;
   handshakeMs = 10_000;
   retryDelayMs = 2000;
+  /**
+   * The TV's web API is often slow while an app opens or closes. Only treat it as switched off after this
+   * many missed checks in a row (about 15 s), so one slow answer doesn't drop the connection and make the
+   * next tap wait out the 20 s start-up pause.
+   */
+  offAfterMisses = 3;
+  /** Check the connection is alive this often; a socket that stops answering is closed and reopened. */
+  heartbeatMs = 20_000;
+  /** After closing an app, let the TV finish tearing it down before opening it again. */
+  closeSettleMs = 700;
+  private missedPolls = 0;
+  private heartbeat?: NodeJS.Timeout;
   private onSince: number | null = null; // when we first saw the TV on (null = off / unknown)
   private firstPoll = true;
   private backoffUntil = 0;
@@ -112,13 +120,13 @@ export class SamsungTv implements TvBackend {
     if (this.booting()) {
       const wait = this.onSince! + this.bootGraceMs - Date.now();
       console.log(`[tv] TV is still starting; waiting ${(wait / 1000).toFixed(1)} s before connecting`);
-      await new Promise((r) => setTimeout(r, Math.max(0, wait)));
+      await sleep(Math.max(0, wait));
     }
     try {
       await this.connect();
     } catch (err) {
       if ((this.pairing as PairingState) === "denied") throw err;
-      await new Promise((r) => setTimeout(r, this.retryDelayMs));
+      await sleep(this.retryDelayMs);
       try {
         await this.connect();
       } catch (err2) {
@@ -161,6 +169,7 @@ export class SamsungTv implements TvBackend {
 
   stop() {
     clearInterval(this.pollTimer);
+    clearInterval(this.heartbeat);
     this.ws?.close();
   }
 
@@ -178,8 +187,13 @@ export class SamsungTv implements TvBackend {
       }
       if (this.power !== "on") this.onSince = null;
       this.firstPoll = false;
+      this.missedPolls = 0;
     } catch {
       this.firstPoll = false;
+      this.missedPolls++;
+      // A slow answer, or one missed check while still connected: the TV is busy, not off.
+      const connected = this.ws?.readyState === WebSocket.OPEN && this.pairing === "paired";
+      if (this.power === "on" && (connected || this.missedPolls < this.offAfterMisses)) return;
       this.onSince = null;
       this.power = "off";
       if (this.pairing === "paired") this.pairing = "disconnected";
@@ -256,6 +270,7 @@ export class SamsungTv implements TvBackend {
             console.log(`[tv] the TV accepted the saved token${prompted ? " after a delay" : " without asking"} (${secs} s, ${this.sinceOn()})`);
           }
           this.backoffUntil = 0;
+          this.startHeartbeat(ws);
           this.pairing = "paired";
           this.power = "on";
           this.emit();
@@ -287,6 +302,7 @@ export class SamsungTv implements TvBackend {
       });
       ws.on("close", () => {
         this.imeOpen = false;
+        if (this.ws === ws) clearInterval(this.heartbeat);
         if (this.ws === ws) {
           this.ws = undefined;
           if (this.pairing === "paired" || this.pairing === "connecting") this.pairing = "disconnected";
@@ -297,6 +313,29 @@ export class SamsungTv implements TvBackend {
       ws.on("error", (err) => finish(err));
     });
     return this.connecting;
+  }
+
+  /**
+   * Ping the TV now and then. A connection that has quietly died (Wi-Fi blip, TV asleep) still looks open,
+   * and key presses or launches sent on it are lost; if the TV stops answering, close it so the next
+   * action opens a fresh one.
+   */
+  private startHeartbeat(ws: WebSocket) {
+    clearInterval(this.heartbeat);
+    let alive = true;
+    ws.on("pong", () => (alive = true));
+    this.heartbeat = setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) return clearInterval(this.heartbeat);
+      if (!alive) {
+        console.warn("[tv] the TV stopped answering on the open connection; reconnecting on the next action");
+        clearInterval(this.heartbeat);
+        ws.terminate();
+        return;
+      }
+      alive = false;
+      ws.ping();
+    }, this.heartbeatMs);
+    this.heartbeat.unref?.();
   }
 
   /** Whether the TV's own keyboard is up. Apps with their own keyboards (Hulu, Disney+...) never open it. */
@@ -324,12 +363,6 @@ export class SamsungTv implements TvBackend {
     await this.sendRaw(msg.text(text));
     await this.sendRaw(msg.textEnd());
   }
-  moveCursor(dx: number, dy: number) {
-    return this.sendRaw(msg.move(dx, dy));
-  }
-  click() {
-    return this.sendRaw(msg.click());
-  }
   launch(req: LaunchRequest) {
     return this.sendRaw(msg.launch(req));
   }
@@ -356,7 +389,7 @@ export class SamsungTv implements TvBackend {
     const start = Date.now();
     let started = false;
     while (Date.now() - start < (started ? this.startMs : this.verifyMs)) {
-      await new Promise((r) => setTimeout(r, 400));
+      await sleep(400);
       const st = await this.appStatus(appId);
       if (st === "visible") return "visible";
       // Running when it wasn't before = the TV accepted the launch; keep waiting instead of re-launching.
@@ -370,7 +403,9 @@ export class SamsungTv implements TvBackend {
     const res = await fetch(`${this.restBase}/api/v2/applications/${encodeURIComponent(appId)}`, { method: "DELETE", signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`TV answered ${res.status}`);
     // Give the TV a moment to actually shut the app down.
-    for (let i = 0; i < 10 && (await this.appStatus(appId)) !== "stopped"; i++) await new Promise((r) => setTimeout(r, 300));
+    for (let i = 0; i < 10 && (await this.appStatus(appId)) !== "stopped"; i++) await sleep(300);
+    // "Stopped" can be reported while the app is still closing; a launch sent then is sometimes dropped.
+    await sleep(this.closeSettleMs);
     console.log(`[tv] closed ${appId} so it starts fresh`);
   }
 
@@ -466,7 +501,7 @@ export class SamsungTv implements TvBackend {
       throw new Error("TV is off and no MAC address is configured for Wake-on-LAN");
     }
     for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
+      await sleep(1000);
       await this.refreshPower();
       if ((this.power as TvStatus["power"]) === "on") break;
       if (i % 4 === 3 && this.opts.mac) await sendMagicPacket(this.opts.mac);

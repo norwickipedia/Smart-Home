@@ -25,7 +25,7 @@ describe("ESPN parsing", () => {
     expect(g.watch[0]).toMatchObject({ service: "prime", channel: "Prime Video" });
     expect(g.home.logo).toMatch(/^https:\/\/a\.espncdn\.com\//);
     expect(g.state).toBe("pre");
-    expect(g.watch[0]!.search).toBe(`${g.away.short} ${g.home.short}`);
+    expect(g.watch[0]!.search).toBe(g.home.short);
   });
   it("finds the channel on Hulu + Live TV", () => {
     const g = toGame(sample.events[1], LEAGUES.find((l) => l.id === "cfb")!, mine, true)!;

@@ -88,7 +88,7 @@ export class House {
   private planStore: JsonStore<HousePlan>;
   readonly modelPath: string;
 
-  constructor(private dataDir: string) {
+  constructor(dataDir: string) {
     this.store = new JsonStore<HouseConfig>(dataDir, "house.json", EMPTY_HOUSE);
     this.planStore = new JsonStore<HousePlan>(dataDir, "house-plan.json", EMPTY_PLAN);
     this.modelPath = join(dataDir, "house.glb");

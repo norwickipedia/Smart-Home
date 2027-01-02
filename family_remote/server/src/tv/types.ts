@@ -33,8 +33,6 @@ export interface TvBackend {
   connect(): Promise<void>;
   sendKey(key: string, cmd?: "Click" | "Press" | "Release"): Promise<void>;
   sendText(text: string): Promise<void>;
-  moveCursor(dx: number, dy: number): Promise<void>;
-  click(): Promise<void>;
   launch(req: LaunchRequest): Promise<void>;
   /** Open an app and confirm it came up, trying other launch methods if the TV ignores the first. Throws if none work. */
   openApp(appId: string, preferred: ActionType, metaTag?: string): Promise<OpenResult>;

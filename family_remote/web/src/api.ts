@@ -75,6 +75,8 @@ export interface PlanRoom {
   floor: string;
   /** Open to the floor above (a two-storey foyer or great room): no ceiling or roof over it. */
   openAbove?: boolean;
+  /** Outside (a porch or deck): no walls, floor slab, ceiling or roof of its own. */
+  outdoor?: boolean;
 }
 /** door: has a door; doorway: no door, wall above; opening: no door, no wall above. angle = wall direction in degrees. */
 export interface PlanDoor {
@@ -92,6 +94,8 @@ export interface PlanDoor {
   style?: "slider" | "garage";
   /** Doors only: the door's colour (hex). Missing: white. */
   color?: string;
+  /** Windows only: shutters either side, on the outside, in the house's shutter colour. */
+  shutters?: boolean;
 }
 /** A free-standing straight wall from a to b. height omitted = full ceiling height (lower = half wall). */
 export interface PlanWall {
@@ -129,6 +133,8 @@ export interface PlanExterior {
   siding: string;
   trim: string;
   roof: string;
+  /** Colour of window shutters (on windows that have them turned on). */
+  shutters?: string;
 }
 export interface HouseInfo {
   model: { present: boolean; bytes: number; updatedAt: string | null };
@@ -145,14 +151,20 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, credentials: "same-origin" };
+async function request<T>(method: string, url: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  const init: RequestInit = { method, credentials: "same-origin", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);
     init.headers = { "content-type": "application/json" };
   }
-  const res = await fetch(url, init);
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    if ((err as Error).name === "TimeoutError") throw new ApiError("The TV is taking too long to answer. Try again.", 504);
+    throw new ApiError("Couldn't reach Family Remote. Check the Wi-Fi and try again.", 0);
+  }
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (!res.ok) {
     if (res.status === 401) window.dispatchEvent(new Event("fr:logged-out"));
@@ -163,7 +175,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 
 export const api = {
   get: <T>(url: string) => request<T>("GET", url),
-  post: <T = { ok: true }>(url: string, body?: unknown) => request<T>("POST", url, body ?? {}),
+  post: <T = { ok: true }>(url: string, body?: unknown, timeoutMs?: number) => request<T>("POST", url, body ?? {}, timeoutMs),
   put: <T>(url: string, body: unknown) => request<T>("PUT", url, body),
   del: <T = { ok: true }>(url: string) => request<T>("DELETE", url),
   upload: <T>(url: string, form: FormData) => request<T>("POST", url, form),

@@ -1,9 +1,10 @@
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Material, type Texture } from "three";
+import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Material, type Texture } from "three";
 import type { HousePlan, PlanDoor, PlanItem } from "../../api";
 import { CATALOG_BY_TYPE, FLOOR_BY_ID, type Part } from "./catalog";
 import { floorTexture } from "./floorPatterns";
 import { metricUVs, partGeometry, partMaterial } from "./materials";
 import { pointInPolygon } from "./geometry";
+import { HIGH_LANDING, highLandingTop } from "./catalog";
 import type { P2 } from "./geometry";
 
 export const WALL_THICKNESS = 0.12;
@@ -31,6 +32,7 @@ export interface WallSegment {
   height?: number;
   style?: PlanDoor["style"];
   color?: string;
+  shutters?: boolean;
 }
 
 /** Height of the floor of each storey above the lowest one. */
@@ -61,7 +63,7 @@ export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSeg
   // Every straight wall piece: room outline edges plus full-height free-standing walls.
   const pieces: [P2, P2][] = [];
   for (const room of plan.rooms) {
-    if (room.level !== levelId) continue;
+    if (room.level !== levelId || room.outdoor) continue; // outdoor rooms (a porch) have no walls
     const pts = room.points;
     for (let i = 0; i < pts.length; i++) pieces.push([pts[i]!, pts[(i + 1) % pts.length]!]);
   }
@@ -106,7 +108,7 @@ export function wallSegments(plan: HousePlan, levelId: string): { walls: WallSeg
       for (const [a, b] of spans) {
         const ga = Math.max(a, cut[0]);
         const gb = Math.min(b, cut[1]);
-        if (gb > ga) gaps.push({ a: at(l, ga), b: at(l, gb), kind: d.kind, sill: d.sill, height: d.height, style: d.style, color: d.color });
+        if (gb > ga) gaps.push({ a: at(l, ga), b: at(l, gb), kind: d.kind, sill: d.sill, height: d.height, style: d.style, color: d.color, shutters: d.shutters });
       }
       spans = subtractSpan(spans, cut);
     }
@@ -250,21 +252,26 @@ export function buildPlanScene(plan: HousePlan): Group {
    * A piece of wall whose outside face (the side with no room next to it) gets the siding, when outside
    * colours are set. Inside faces stay plain.
    */
-  const wall = (a: P2, b: P2, y0: number, y1: number, rooms: P2[][]) => {
-    const mesh = slab(a, b, y0, y1, wallColor);
-    if (!ext) return mesh;
+  /** Which faces of the wall a→b are outside (no room next to them): +1 = left of a→b, -1 = right. */
+  const outsideFaces = (a: P2, b: P2, rooms: P2[][]) => {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const nx = -(b[1] - a[1]) / len;
     const nz = (b[0] - a[0]) / len;
     const mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const inRoom = (p: P2) => rooms.some((r) => pointInPolygon(p, r));
-    const plusOut = !inRoom([mid[0] + nx * 0.25, mid[1] + nz * 0.25]);
-    const minusOut = !inRoom([mid[0] - nx * 0.25, mid[1] - nz * 0.25]);
-    if (!plusOut && !minusOut) return mesh;
+    return { plusOut: !inRoom([mid[0] + nx * 0.25, mid[1] + nz * 0.25]), minusOut: !inRoom([mid[0] - nx * 0.25, mid[1] - nz * 0.25]), nx, nz };
+  };
+  const wall = (a: P2, b: P2, y0: number, y1: number, rooms: P2[][]) => {
+    if (!ext) return slab(a, b, y0, y1, wallColor);
+    const { plusOut, minusOut } = outsideFaces(a, b, rooms);
+    if (!plusOut && !minusOut) return slab(a, b, y0, y1, wallColor);
+    // Outside walls that reach the ceiling carry on up past the floor slab, so the siding has no gap
+    // between storeys (or under the roof).
+    const mesh = slab(a, b, y0, y1 >= h - 1e-6 ? h + SLAB : y1, wallColor);
     metricUVs(mesh.geometry, 1.2);
     const inside = mat(wallColor);
     // Box faces: +x, -x, +y, -y, +z (left of a→b), -z (right of a→b).
-    (mesh as Mesh).material = [plusOut || minusOut ? sidingMat : inside, plusOut || minusOut ? sidingMat : inside, inside, inside, plusOut ? sidingMat : inside, minusOut ? sidingMat : inside];
+    (mesh as Mesh).material = [sidingMat, sidingMat, sidingMat, inside, plusOut ? sidingMat : inside, minusOut ? sidingMat : inside];
     return mesh;
   };
 
@@ -276,7 +283,7 @@ export function buildPlanScene(plan: HousePlan): Group {
 
     // Floors: the room outline, extruded down into a slab.
     for (const r of plan.rooms) {
-      if (r.level !== level.id) continue;
+      if (r.level !== level.id || r.outdoor) continue;
       const shape = new Shape(r.points.map(([x, z]) => ({ x, y: -z }) as never));
       const thick = y > 0 ? SLAB : 0.04;
       const geo = new ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
@@ -292,7 +299,9 @@ export function buildPlanScene(plan: HousePlan): Group {
     // floor's own slab sits 1.5 cm higher and covers this one, so the roof only shows over the top floor and
     // over the parts of lower floors with nothing above them (like a garage). The Walls slider cuts it away.
     for (const r of plan.rooms) {
-      if (r.level !== level.id || r.openAbove) continue; // open to the floor above: no ceiling or roof
+      if (r.level !== level.id || r.openAbove || r.outdoor) continue; // open to the floor above, or outside: no ceiling or roof
+      // A High landing reaches up into this room's ceiling: leave the ceiling out (the floors above cover it).
+      if (plan.items.some((it) => it.level === level.id && it.type === "landing_high" && r.points.some(() => true) && overlapsRoom(it, r.points))) continue;
       const shape = new Shape(r.points.map(([x, z]) => ({ x, y: -z }) as never));
       const geo = new ExtrudeGeometry(shape, { depth: SLAB - 0.015, bevelEnabled: false });
       geo.rotateX(-Math.PI / 2);
@@ -304,7 +313,9 @@ export function buildPlanScene(plan: HousePlan): Group {
     }
 
     const { walls, gaps, low } = wallSegments(plan, level.id);
-    const levelRooms = plan.rooms.filter((r) => r.level === level.id).map((r) => r.points);
+    // Inside space on this floor: its rooms, plus rooms below that are open up to it (a two-storey foyer).
+    const below = plan.levels[plan.levels.findIndex((l) => l.id === level.id) - 1]?.id;
+    const levelRooms = plan.rooms.filter((r) => !r.outdoor && (r.level === level.id || (r.level === below && r.openAbove))).map((r) => r.points);
     // Where a wall end meets another wall (a corner or a T), stretch it by half a wall's thickness so the
     // joint is closed. Ends at doorways and free ends stay exactly where they were drawn.
     const meets = (p: P2, self: WallSegment, list: { a: P2; b: P2 }[]) =>
@@ -313,14 +324,64 @@ export function buildPlanScene(plan: HousePlan): Group {
       const len = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
       const ux = (w.b[0] - w.a[0]) / len;
       const uz = (w.b[1] - w.a[1]) / len;
-      const e = WALL_THICKNESS / 2;
+      // Inside walls stop just short of an outside wall's face, so their ends never show through the siding.
+      const inner = ext && !(({ plusOut, minusOut }) => plusOut || minusOut)(outsideFaces(w.a, w.b, levelRooms));
+      const e = WALL_THICKNESS / 2 - (inner ? 0.012 : 0);
       const a: P2 = meets(w.a, w, list) ? [w.a[0] - ux * e, w.a[1] - uz * e] : w.a;
       const b: P2 = meets(w.b, w, list) ? [w.b[0] + ux * e, w.b[1] + uz * e] : w.b;
       return [a, b];
     };
+    // High landings sit below the ceiling: walls that run under one stop just beneath it.
+    const landings = plan.items.filter((it) => it.level === level.id && it.type === "landing_high");
+    const under = highLandingTop(h) - HIGH_LANDING.thick;
     for (const w of walls) {
       const [a, b] = stretched(w, walls);
-      g.add(wall(a, b, 0, h, levelRooms));
+      let rest: [number, number][] = [[0, 1]];
+      const capped: [number, number][] = [];
+      for (const it of landings) {
+        const span = segmentInRect(a, b, it);
+        if (!span) continue;
+        const next: [number, number][] = [];
+        for (const [s0, s1] of rest) {
+          const c0 = Math.max(s0, span[0]);
+          const c1 = Math.min(s1, span[1]);
+          if (c1 <= c0) {
+            next.push([s0, s1]);
+            continue;
+          }
+          if (c0 > s0) next.push([s0, c0]);
+          if (s1 > c1) next.push([c1, s1]);
+          capped.push([c0, c1]);
+        }
+        rest = next;
+      }
+      const at = (t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      for (const [s0, s1] of rest) g.add(wall(at(s0), at(s1), 0, h, levelRooms));
+      for (const [s0, s1] of capped) g.add(wall(at(s0), at(s1), 0, under, levelRooms));
+    }
+    // Around each High landing: a plain wall on every side, floor to the floor above, except where stairs
+    // meet it (there the wall stops beneath the landing). A side already on a full wall gets nothing extra.
+    const stairs = plan.items.filter((it) => it.level === level.id && (it.type === "stairs_to_high_landing" || it.type === "steps_from_high_landing"));
+    const onWall = (m: P2) => walls.some((w) => distToSegment(m, w.a, w.b) < WALL_THICKNESS / 2 + 0.02);
+    for (const it of landings) {
+      const r = (it.rot * Math.PI) / 180;
+      const world = (lx: number, lz: number): P2 => [it.x + lx * Math.cos(r) - lz * Math.sin(r), it.z + lx * Math.sin(r) + lz * Math.cos(r)];
+      const hw = it.w / 2;
+      const hd = it.d / 2;
+      const t = WALL_THICKNESS / 2;
+      // Each side, pushed out by half a wall so its inside face is flush with the landing's edge.
+      const sides: [P2, P2, P2][] = [
+        [world(-hw - 2 * t, -hd - t), world(hw + 2 * t, -hd - t), world(0, -hd - 0.1)],
+        [world(-hw - 2 * t, hd + t), world(hw + 2 * t, hd + t), world(0, hd + 0.1)],
+        [world(-hw - t, -hd), world(-hw - t, hd), world(-hw - 0.1, 0)],
+        [world(hw + t, -hd), world(hw + t, hd), world(hw + 0.1, 0)],
+      ];
+      for (const [a, b, probe] of sides) {
+        const m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if (onWall(m)) continue;
+        const open = stairs.some((st) => segmentInRect(probe, [probe[0] + 1e-4, probe[1] + 1e-4], { ...st, w: st.w + 0.05, d: st.d + 0.05 }));
+        g.add(wall(a, b, 0, open ? under : h + SLAB, levelRooms));
+      }
     }
     for (const w of low) {
       const [a, b] = stretched(w, [...walls, ...low]);
@@ -342,6 +403,29 @@ export function buildPlanScene(plan: HousePlan): Group {
           ledge.scale.z = 1.5;
           g.add(ledge);
         }
+        // Shutters either side of the window, on its outside face.
+        if (ext?.shutters && gap.shutters) {
+          const { plusOut, minusOut, nx, nz } = outsideFaces(gap.a, gap.b, levelRooms);
+          const len = Math.hypot(gap.b[0] - gap.a[0], gap.b[1] - gap.a[1]);
+          if ((plusOut || minusOut) && len < 2.2) {
+            const side = plusOut ? 1 : -1;
+            // About a third of the window wide, so same-size windows get same-size shutters that stay on the wall.
+            const sw = Math.min(0.4, Math.max(0.25, len * 0.36));
+            const off = side * (WALL_THICKNESS / 2 + 0.02);
+            const shutterMat = partMaterial(ext.shutters, "paint");
+            for (const [t0, t1] of [
+              [-sw - 0.03, -0.03],
+              [len + 0.03, len + sw + 0.03],
+            ] as const) {
+              const [a, b] = part(gap.a, gap.b, t0, t1);
+              g.add(panel(a, b, sill, top, 0.03, shutterMat, off));
+              // Two slim rails across each shutter.
+              for (const y of [sill + (top - sill) * 0.33, sill + (top - sill) * 0.66]) g.add(panel(a, b, y - 0.02, y + 0.02, 0.045, shutterMat, off + side * 0.005));
+            }
+            void nx;
+            void nz;
+          }
+        }
       } else if (gap.kind !== "opening" && h > DOOR_HEIGHT + 0.02) {
         // The bit of wall above doors and doorways (wide openings have none).
         g.add(wall(gap.a, gap.b, DOOR_HEIGHT, h, levelRooms));
@@ -362,6 +446,46 @@ export function buildPlanScene(plan: HousePlan): Group {
     root.add(g);
   }
   return root;
+}
+
+/** Whether an item's footprint overlaps a room outline (any corner or the centre inside, or an edge crossing). */
+function overlapsRoom(it: { x: number; z: number; w: number; d: number; rot: number }, pts: P2[]): boolean {
+  if (pointInPolygon([it.x, it.z], pts)) return true;
+  for (let i = 0; i < pts.length; i++) if (segmentInRect(pts[i]!, pts[(i + 1) % pts.length]!, it)) return true;
+  return false;
+}
+
+/** The part of a→b (as fractions 0–1) inside an item's footprint, or null. */
+function segmentInRect(a: P2, b: P2, it: { x: number; z: number; w: number; d: number; rot: number }): [number, number] | null {
+  const r = (-it.rot * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  const local = (p: P2): P2 => {
+    const x = p[0] - it.x;
+    const z = p[1] - it.z;
+    return [x * c - z * s, x * s + z * c];
+  };
+  const p0 = local(a);
+  const p1 = local(b);
+  let t0 = 0;
+  let t1 = 1;
+  for (const [i, half] of [
+    [0, it.w / 2],
+    [1, it.d / 2],
+  ] as const) {
+    const d = p1[i] - p0[i];
+    if (Math.abs(d) < 1e-9) {
+      if (Math.abs(p0[i]) > half) return null;
+      continue;
+    }
+    let ta = (-half - p0[i]) / d;
+    let tb = (half - p0[i]) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t1 <= t0) return null;
+  }
+  return t1 - t0 > 0.001 ? [t0, t1] : null;
 }
 
 function addPart(parent: Group, p: Part, outside: { siding: string; trim: string; roof: string }) {

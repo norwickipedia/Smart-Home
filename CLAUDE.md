@@ -33,7 +33,7 @@ Full run-through with iPhone-sized screenshots (needs Playwright): `node scripts
 
 ## TV app automation (confirmed working on the real TV)
 
-- Shows and games use two steps. **Play** closes and reopens the app fresh. The person picks their profile and opens the app's Search screen themselves, using the mini remote in the panel. Then **Type "…"** spells the title on the app's keyboard, starting from the key it highlights first.
+- Shows and games use two steps. **Play** closes and reopens the app fresh. The person picks their profile and opens the app's Search screen themselves, using the mini remote in the panel. The panel shows "Launching …" until `/api/tv/play` (or `/api/tv/launch` for Sports) returns, then the steps (`LaunchPanel.tsx`). Then **Start typing "…"** spells the title on the app's keyboard, starting from the key it highlights first.
 - There are deliberately **no automatic Home → Search presses**. They were unreliable and were removed (Jan 2027).
 - While letters are being pressed, the panel shows **Stop typing**. It calls `POST /api/tv/typing/stop`; `GET /api/tv/typing` reports progress. Any remote button pressed from the app (`/api/tv/key`) also stops the typing, so its presses can't land on the wrong screen.
 - The Remote tab's app buttons only open the app. They don't navigate or type.
