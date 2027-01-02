@@ -176,7 +176,7 @@ export function validatePlan(input: unknown): HousePlan {
     level: level(d.level),
     x: num(d.x, "door x", -C, C),
     z: num(d.z, "door z", -C, C),
-    w: num(d.w, "door width", 0.3, 12),
+    w: num(d.w, "door width", 0.05, 12),
     // Older designs used axis "x" / "z".
     angle: d.angle === undefined ? (d.axis === "z" ? 90 : 0) : ((num(d.angle, "door angle", -720, 720) % 360) + 360) % 360,
     kind: (d.kind === "doorway" || d.kind === "opening" || d.kind === "window" ? d.kind : "door") as PlanDoor["kind"],

@@ -5,6 +5,7 @@ import { floorTexture } from "./floorPatterns";
 import type { P2 } from "./geometry";
 
 export const WALL_THICKNESS = 0.12;
+const ROOF_COLOR = "#59616d";
 
 function distToSegment(p: P2, a: P2, b: P2): number {
   const dx = b[0] - a[0];
@@ -177,6 +178,20 @@ export function buildPlanScene(plan: HousePlan): Group {
       const floorMesh = new Mesh(geo, [mat(finish.color, 0.9, floorTexture(finish)), mat(finish.color, 0.9)]);
       floorMesh.position.y = -thick;
       g.add(floorMesh);
+    }
+
+    // Roof: a flat slab over every room at ceiling height. Where a room is built on the floor above, that
+    // floor's own slab sits 1.5 cm higher and covers this one, so the roof only shows over the top floor and
+    // over the parts of lower floors with nothing above them (like a garage). The Walls slider cuts it away.
+    for (const r of plan.rooms) {
+      if (r.level !== level.id) continue;
+      const shape = new Shape(r.points.map(([x, z]) => ({ x, y: -z }) as never));
+      const geo = new ExtrudeGeometry(shape, { depth: SLAB - 0.015, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      const roof = new Mesh(geo, mat(ROOF_COLOR, 0.95));
+      roof.position.y = h;
+      roof.name = "roof";
+      g.add(roof);
     }
 
     const { walls, gaps, low } = wallSegments(plan, level.id);

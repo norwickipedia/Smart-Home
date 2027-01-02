@@ -43,6 +43,11 @@ describe("house design checks", () => {
     expect(p.items[0]!.entity_id).toBe("light.lamp");
   });
 
+  it("keeps narrow wall gaps (left over when a short wall piece is taken out)", () => {
+    const p = validatePlan({ ...good, doors: [{ ...good.doors[1], w: 0.099 }] });
+    expect(p.doors[0]!.w).toBe(0.099);
+  });
+
   it("fills in sensible defaults", () => {
     const p = validatePlan({
       rooms: [{ id: "r1", level: "attic", floor: "lava", points: [[0, 0], [2, 0], [2, 2]] }],
@@ -75,6 +80,7 @@ describe("house design checks", () => {
     expect(() => validatePlan({ ...good, doors: [{ ...good.doors[0], id: "r1" }] })).toThrow(/repeated id/);
     expect(() => validatePlan({ ...good, doors: [{ ...good.doors[2], height: 9 }] })).toThrow(/window height/);
     expect(() => validatePlan({ ...good, walls: [{ id: "x1", a: [0, 0], b: [0, 0.01] }] })).toThrow(/5 cm/);
+    expect(() => validatePlan({ ...good, doors: [{ ...good.doors[1], w: 0.01 }] })).toThrow(/door width/);
     expect(() => validatePlan({ ...good, walls: [{ id: "x1", a: [0, 0] }] })).toThrow(/wall end/);
     expect(() => validatePlan({ ...good, levels: Array.from({ length: 9 }, (_, i) => ({ id: `l${i}`, name: "x" })) })).toThrow(PlanError);
   });
