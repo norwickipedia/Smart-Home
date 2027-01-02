@@ -43,6 +43,19 @@ describe("house design checks", () => {
     expect(p.items[0]!.entity_id).toBe("light.lamp");
   });
 
+  it("keeps rooms that are open to the floor above", () => {
+    const p = validatePlan({ ...good, rooms: [{ ...good.rooms[0], openAbove: true }] });
+    expect(p.rooms[0]!.openAbove).toBe(true);
+    expect(validatePlan(good).rooms[0]!.openAbove).toBeUndefined();
+  });
+
+  it("keeps outside colours and checks them", () => {
+    const p = validatePlan({ ...good, exterior: { siding: "#E8E1D0", trim: "#ffffff", roof: "#a89a84" } });
+    expect(p.exterior).toEqual({ siding: "#e8e1d0", trim: "#ffffff", roof: "#a89a84" });
+    expect(validatePlan(good).exterior).toBeUndefined();
+    expect(() => validatePlan({ ...good, exterior: { siding: "red", trim: "#ffffff", roof: "#000000" } })).toThrow(/siding colour/);
+  });
+
   it("keeps narrow wall gaps (left over when a short wall piece is taken out)", () => {
     const p = validatePlan({ ...good, doors: [{ ...good.doors[1], w: 0.099 }] });
     expect(p.doors[0]!.w).toBe(0.099);

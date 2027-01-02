@@ -16,6 +16,8 @@ export interface PlanRoom {
   /** Outline corners in order, [x, z]. Any shape: rectangles, L-shapes, angled walls. */
   points: [number, number][];
   floor: string;
+  /** Open to the floor above (a two-storey foyer or great room): no ceiling or roof over it. */
+  openAbove?: boolean;
 }
 
 /**
@@ -69,6 +71,14 @@ export interface HousePlan {
   walls: PlanWall[];
   doors: PlanDoor[];
   items: PlanItem[];
+  /** Outside colours (hex). Missing: plain white walls and a grey roof. */
+  exterior?: PlanExterior;
+}
+
+export interface PlanExterior {
+  siding: string;
+  trim: string;
+  roof: string;
 }
 
 export const EMPTY_PLAN: HousePlan = { version: 2, wallHeight: 2.5, levels: [{ id: "ground", name: "Ground floor" }], rooms: [], walls: [], doors: [], items: [] };
@@ -160,6 +170,7 @@ export function validatePlan(input: unknown): HousePlan {
     name: text(r.name, 40),
     points: outline(r),
     floor: (FLOORS as readonly string[]).includes(String(r.floor)) ? String(r.floor) : "oak",
+    ...(r.openAbove === true ? { openAbove: true } : {}),
   }));
   const point = (p: unknown, what: string): [number, number] => {
     if (!Array.isArray(p) || p.length !== 2) throw new PlanError(`bad ${what}`);
@@ -198,5 +209,15 @@ export function validatePlan(input: unknown): HousePlan {
       entity_id: (ent as string | null | undefined) ?? null,
     };
   });
-  return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, walls, doors, items };
+  let exterior: PlanExterior | undefined;
+  if (o.exterior != null) {
+    const e = o.exterior as Record<string, unknown>;
+    const colour = (v: unknown, what: string) => {
+      if (typeof v !== "string" || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new PlanError(`${what} colour must look like #a1b2c3`);
+      return v.toLowerCase();
+    };
+    if (typeof e !== "object") throw new PlanError("outside colours are missing");
+    exterior = { siding: colour(e.siding, "siding"), trim: colour(e.trim, "trim"), roof: colour(e.roof, "roof") };
+  }
+  return { version: 2, wallHeight: num(o.wallHeight ?? 2.5, "wall height", 2, 5), levels, rooms, walls, doors, items, ...(exterior ? { exterior } : {}) };
 }

@@ -558,3 +558,7 @@ input[type="range"] { width: 100%; accent-color: var(--warm); height: 34px; }
 .wall-selected { stroke: #8fb0ff; pointer-events: none; }
 .wall-end { fill: #fff; stroke: #6b9bff; cursor: grab; }
 .wall-draft { stroke: rgba(143, 176, 255, 0.8); }
+.outside-row small { display: block; margin: 8px 0 4px; }
+.plan-roof .roof-hit { fill: none; stroke: transparent; pointer-events: stroke; cursor: move; }
+.plan-roof .roof-outline { fill: none; stroke: #e0a96d; pointer-events: none; }
+.plan-roof.selected .roof-outline { stroke: #fff; }

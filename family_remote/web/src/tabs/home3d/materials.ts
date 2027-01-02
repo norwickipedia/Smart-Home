@@ -1,4 +1,4 @@
-import { BufferGeometry, CanvasTexture, CylinderGeometry, BoxGeometry, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace } from "three";
+import { BufferGeometry, CanvasTexture, CylinderGeometry, BoxGeometry, ExtrudeGeometry, MeshStandardMaterial, RepeatWrapping, Shape, SRGBColorSpace } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Finish, Part } from "./catalog";
 
@@ -88,8 +88,60 @@ function fabricTexture() {
   });
 }
 
+/** Horizontal lap siding: 8 boards, each with a shadow line along its bottom edge. */
+function sidingTexture() {
+  return makeTexture("siding", (ctx, px) => {
+    const r = rng(5);
+    ctx.fillStyle = "#f4f4f4";
+    ctx.fillRect(0, 0, px, px);
+    const board = px / 8;
+    for (let i = 0; i < 8; i++) {
+      const y = i * board;
+      const g = ctx.createLinearGradient(0, y, 0, y + board);
+      g.addColorStop(0, "#fbfbfb");
+      g.addColorStop(0.85, "#e9e9e9");
+      g.addColorStop(1, "#bdbdbd");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, y, px, board);
+      for (let k = 0; k < 40; k++) {
+        const v = Math.floor(225 + r() * 25);
+        ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+        ctx.fillRect(r() * px, y + r() * board, 6 + r() * 20, 1);
+      }
+    }
+  });
+}
+
+/** Asphalt shingles: rows of tabs, each row shifted by half a tab, with grainy colour variation. */
+function shingleTexture() {
+  return makeTexture("shingle", (ctx, px) => {
+    const r = rng(3);
+    ctx.fillStyle = "#d8d8d8";
+    ctx.fillRect(0, 0, px, px);
+    const rows = 8;
+    const rowH = px / rows;
+    const tab = px / 6;
+    for (let i = 0; i < rows; i++) {
+      const y = i * rowH;
+      const shift = i % 2 ? tab / 2 : 0;
+      for (let x = -tab; x < px + tab; x += tab) {
+        const v = Math.floor(190 + r() * 50);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(x + shift + 1, y, tab - 2, rowH - 2);
+      }
+      ctx.fillStyle = "rgba(60,60,60,0.55)";
+      ctx.fillRect(0, y + rowH - 2, px, 2);
+    }
+    for (let k = 0; k < 4000; k++) {
+      const v = Math.floor(120 + r() * 135);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+      ctx.fillRect(r() * px, r() * px, 1, 1);
+    }
+  });
+}
+
 /** How big one copy of each texture is, in meters. */
-const TEXTURE_SIZE: Partial<Record<Finish, number>> = { wood: 0.6, fabric: 0.25 };
+const TEXTURE_SIZE: Partial<Record<Finish, number>> = { wood: 0.6, fabric: 0.25, siding: 1.2, shingle: 1.6 };
 
 const materials = new Map<string, MeshStandardMaterial>();
 
@@ -117,6 +169,12 @@ export function partMaterial(color: string, finish: Finish = "matte"): MeshStand
     case "glass":
       m = new MeshStandardMaterial({ color, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.82 });
       break;
+    case "siding":
+      m = new MeshStandardMaterial({ color, roughness: 0.7, metalness: 0, map: sidingTexture() });
+      break;
+    case "shingle":
+      m = new MeshStandardMaterial({ color, roughness: 0.95, metalness: 0, map: shingleTexture() });
+      break;
     case "light":
       m = new MeshStandardMaterial({ color, roughness: 0.4, emissive: color, emissiveIntensity: 0.6 });
       break;
@@ -131,7 +189,7 @@ export function partMaterial(color: string, finish: Finish = "matte"): MeshStand
  * Texture coordinates in meters, projected from whichever side each face points to, so grain and weave
  * keep the same size on big and small pieces and never stretch.
  */
-function metricUVs(geo: BufferGeometry, size: number) {
+export function metricUVs(geo: BufferGeometry, size: number) {
   geo.computeVertexNormals();
   const pos = geo.getAttribute("position");
   const nor = geo.getAttribute("normal");
@@ -157,6 +215,16 @@ export function partGeometry(p: Part): BufferGeometry {
     const [w, h, d] = p.size;
     const r = p.round ? Math.min(p.round, Math.min(w, h, d) / 2 - 0.001) : 0;
     geo = r > 0.002 ? new RoundedBoxGeometry(w, h, d, 3, r) : new BoxGeometry(w, h, d);
+  } else if (p.kind === "prism") {
+    // A triangle (the gable end) across the depth, rising to a ridge along the width.
+    const shape = new Shape();
+    shape.moveTo(-p.d / 2, 0);
+    shape.lineTo(p.d / 2, 0);
+    shape.lineTo(0, p.rise);
+    shape.closePath();
+    geo = new ExtrudeGeometry(shape, { depth: p.w, bevelEnabled: false });
+    geo.translate(0, 0, -p.w / 2);
+    geo.rotateY(Math.PI / 2); // extrusion along x; the triangle's width runs along z
   } else {
     geo = new CylinderGeometry(p.r, p.r2 ?? p.r, p.h, p.seg ?? 14);
     if (p.axis === "x") geo.rotateZ(Math.PI / 2);

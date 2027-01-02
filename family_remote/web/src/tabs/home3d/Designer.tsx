@@ -1110,6 +1110,17 @@ function PlanCanvas({
               const cat = CATALOG_BY_TYPE[it.type];
               const isSel = sel?.kind === "item" && sel.id === it.id;
               const iconSize = Math.min(it.w, it.d, 0.9) * 0.62;
+              if (it.type === "roof_gable") {
+                // Roofs cover whole rooms: draw just a dashed outline and the ridge, and pick them by the outline.
+                return (
+                  <g key={it.id} data-kind="item" data-id={it.id} transform={`translate(${it.x} ${it.z}) rotate(${it.rot})`} className={`plan-roof ${isSel ? "selected" : ""}`}>
+                    <title>Pitched roof (the ridge runs along the long line)</title>
+                    <rect x={-it.w / 2} y={-it.d / 2} width={it.w} height={it.d} className="roof-hit" strokeWidth={px(14)} />
+                    <rect x={-it.w / 2} y={-it.d / 2} width={it.w} height={it.d} className="roof-outline" strokeWidth={px(isSel ? 2.5 : 1.5)} strokeDasharray={`${px(8)} ${px(5)}`} />
+                    <line x1={-it.w / 2} x2={it.w / 2} y1={0} y2={0} className="roof-outline" strokeWidth={px(isSel ? 2.5 : 1.5)} />
+                  </g>
+                );
+              }
               return (
                 <g key={it.id} data-kind="item" data-id={it.id} transform={`translate(${it.x} ${it.z}) rotate(${it.rot})`} className={`plan-item ${isSel ? "selected" : ""}`}>
                   <title>{cat?.label ?? it.type}</title>
@@ -1454,6 +1465,7 @@ function Inspector({
         </label>
         <LengthField label="Ceiling height" value={plan.wallHeight} units={units} min={2} max={5} onChange={(v) => onPlan({ ...plan, wallHeight: v })} />
         <Levels plan={plan} current={level} onPlan={onPlan} />
+        <OutsideColours plan={plan} onPlan={onPlan} />
         <div className="tips">
           <h4>How it works</h4>
           <ol>
@@ -1513,6 +1525,18 @@ function Inspector({
         )}
         <p className="muted small">{areaLabel(Math.abs(polygonArea(r.points)), units)}</p>
         <FloorPicker value={r.floor} onPick={(floor) => onUpdate({ floor })} />
+        <label className="field">
+          <span>Ceiling</span>
+          <div className="segmented">
+            <button className={!r.openAbove ? "active" : ""} onClick={() => onUpdate({ openAbove: undefined })}>
+              Normal
+            </button>
+            <button className={r.openAbove ? "active" : ""} onClick={() => onUpdate({ openAbove: true })}>
+              Open to above
+            </button>
+          </div>
+          <small className="muted">Open to above: no ceiling or roof over this room, for a two-storey foyer or great room.</small>
+        </label>
         <div className="inspector-actions">
           <button className="btn small" onClick={onDuplicate}>
             Duplicate
@@ -1604,6 +1628,72 @@ function Inspector({
   );
 }
 
+const SIDING = [
+  ["White", "#f2f1ec"],
+  ["Cream", "#e9e0c9"],
+  ["Beige", "#d9c9a8"],
+  ["Tan", "#c4ad86"],
+  ["Light grey", "#c9cccd"],
+  ["Grey", "#8f969b"],
+  ["Blue-grey", "#7f93a6"],
+  ["Sage", "#a3b29a"],
+  ["Navy", "#3e4f66"],
+  ["Brick", "#9a5341"],
+] as const;
+const TRIM = [
+  ["White", "#fbfbf8"],
+  ["Cream", "#efe8d6"],
+  ["Dark grey", "#4a4e54"],
+  ["Black", "#25272b"],
+] as const;
+const ROOF = [
+  ["Light tan", "#a99d88"],
+  ["Weathered", "#8c8272"],
+  ["Brown", "#6b5443"],
+  ["Slate grey", "#6a7078"],
+  ["Charcoal", "#44474c"],
+  ["Black", "#2a2b2e"],
+  ["Terracotta", "#a5583c"],
+] as const;
+const DEFAULT_EXTERIOR = { siding: "#e9e0c9", trim: "#fbfbf8", roof: "#a99d88" };
+
+/** Siding, trim and roof colours for the outside of the house (or plain white walls and a grey roof). */
+function OutsideColours({ plan, onPlan }: { plan: HousePlan; onPlan: (p: HousePlan) => void }) {
+  const ext = plan.exterior;
+  const set = (key: "siding" | "trim" | "roof", colour: string) => onPlan({ ...plan, exterior: { ...(ext ?? DEFAULT_EXTERIOR), [key]: colour } });
+  const row = (label: string, key: "siding" | "trim" | "roof", options: readonly (readonly [string, string])[]) => (
+    <div className="outside-row">
+      <small className="muted">{label}</small>
+      <div className="swatches">
+        {options.map(([name, colour]) => (
+          <button key={colour} title={name} aria-label={`${label}: ${name}`} className={`swatch ${ext?.[key] === colour ? "active" : ""}`} style={{ background: colour }} onClick={() => set(key, colour)} />
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="field">
+      <span>Outside</span>
+      <div className="segmented">
+        <button className={!ext ? "active" : ""} onClick={() => onPlan({ ...plan, exterior: undefined })}>
+          Plain
+        </button>
+        <button className={ext ? "active" : ""} onClick={() => !ext && onPlan({ ...plan, exterior: DEFAULT_EXTERIOR })}>
+          Siding and shingles
+        </button>
+      </div>
+      {ext && (
+        <>
+          {row("Siding", "siding", SIDING)}
+          {row("Trim", "trim", TRIM)}
+          {row("Roof", "roof", ROOF)}
+        </>
+      )}
+      <small className="muted">Add a <b>Pitched roof</b> and <b>Chimney</b> from the Other group. Drag the Walls slider up in 3D to see the outside.</small>
+    </div>
+  );
+}
+
 /** Reads a design saved with "Save to file". The server checks it fully when it's saved to the app. */
 function readDesignFile(text: string): HousePlan {
   let data: unknown;
@@ -1624,6 +1714,7 @@ function readDesignFile(text: string): HousePlan {
     walls: Array.isArray(d.walls) ? d.walls : [],
     doors: Array.isArray(d.doors) ? d.doors : [],
     items: Array.isArray(d.items) ? d.items : [],
+    ...(d.exterior && typeof d.exterior === "object" ? { exterior: d.exterior } : {}),
   } as HousePlan;
 }
 

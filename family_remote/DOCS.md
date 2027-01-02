@@ -74,6 +74,8 @@ Easiest on a computer: open the app's address (for example `http://192.168.1.182
 
 In the 3D view, houses with more than one floor get a button per floor that cuts the walls at that level.
 
+**The outside:** with nothing selected, pick **Siding and shingles** under **Outside** and choose siding, trim and roof colours. Add a **Pitched roof** (its ridge runs along the long dashed line; turn it with R) and a **Chimney** from the Other group, and **Railing** / **Stair railing** pieces for stairs and landings. Rooms with nothing above get a flat roof; click a two-storey room such as a foyer and set **Ceiling** to **Open to above** to leave it open. Drag the **Walls** slider all the way up in 3D to see the outside.
+
 **Working on a design without changing the app:** with nothing selected, press **Save to file** to download the design to your computer (as a `house-design-<date>.json` file), and **Open from file** to load it back into the designer. Nothing the family sees changes until you press **Save** at the top.
 
 **Have a LiDAR scan?** In the designer, with nothing selected, press **Import a scan (.glb)** and pick the file (from Polycam or a similar room-scanning app, exported as **GLTF / .glb**). It turns the scan's rooms, doors, windows and furniture into an editable design: walls the scan didn't have become open-plan gaps, and each object becomes the nearest item from the furniture list. Check it over (small leftover "Room" slivers between walls can be deleted), link your lamps, then **Save**. Undo brings back what was there before.

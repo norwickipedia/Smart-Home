@@ -5,13 +5,22 @@
  */
 
 /** How a part's surface looks: wood grain, woven fabric, shiny metal/gloss/paint, tinted glass, a glowing light. */
-export type Finish = "matte" | "wood" | "fabric" | "metal" | "gloss" | "paint" | "glass" | "light";
+export type Finish = "matte" | "wood" | "fabric" | "metal" | "gloss" | "paint" | "glass" | "light" | "siding" | "shingle";
 
 export type Part =
   /** tilt: turn about the left-right axis, in radians (positive lowers the front end). round: edge radius. */
   | { kind: "box"; size: [number, number, number]; at: [number, number, number]; color: string; tilt?: number; round?: number; finish?: Finish }
   /** axis: which way the cylinder lies (default standing up). */
-  | { kind: "cyl"; r: number; r2?: number; h: number; at: [number, number, number]; color: string; seg?: number; axis?: "x" | "z"; finish?: Finish };
+  | { kind: "cyl"; r: number; r2?: number; h: number; at: [number, number, number]; color: string; seg?: number; axis?: "x" | "z"; finish?: Finish }
+  /** A gable end: triangle d wide and rise tall, stretched w along x. */
+  | { kind: "prism"; w: number; d: number; rise: number; at: [number, number, number]; color: string; finish?: Finish };
+
+/**
+ * Colours that follow the house's outside colours (set in the designer): "@siding", "@trim" and "@roof".
+ */
+export const OUTSIDE = { siding: "@siding", trim: "@trim", roof: "@roof" } as const;
+/** Where roof pieces start: just above a floor's ceiling slab. */
+const ROOF_BASE = 0.185;
 
 export interface CatalogItem {
   type: string;
@@ -295,6 +304,48 @@ export const CATALOG: CatalogItem[] = [
         parts.push(end ? box([0.08, y1 - y0 + 0.05, 0.08], [0, y0 + (y1 - y0 + 0.05) / 2, z], C.white) : cyl(0.013, y1 - y0, [0, y0 + (y1 - y0) / 2, z], C.white, undefined, 8));
       }
       return parts;
+    },
+  },
+  {
+    type: "roof_gable",
+    label: "Pitched roof",
+    group: "Other",
+    w: 8,
+    d: 6,
+    icon: "home",
+    markerY: (h) => h + 1,
+    // Sits on top of the floor it's placed on. The ridge runs along the width; the roof slopes down toward
+    // the front and back, overhanging the walls by 30 cm, with gable ends in the siding colour.
+    parts: (w, d, h) => {
+      const o = 0.3;
+      const rise = Math.min(3.5, (d / 2) * 0.55);
+      const slope = rise / (d / 2);
+      const angle = Math.atan(slope);
+      const base = h + ROOF_BASE;
+      const run = d / 2 + o;
+      const len = run / Math.cos(angle) + 0.06;
+      const thick = 0.08;
+      const midY = base + rise - (run / 2) * slope + thick / 2 / Math.cos(angle);
+      return [
+        { kind: "prism", w, d, rise, at: [0, base, 0], color: OUTSIDE.siding, finish: "siding" },
+        { kind: "box", size: [w + o * 2, thick, len], at: [0, midY, run / 2 - 0.03], color: OUTSIDE.roof, tilt: angle, finish: "shingle" },
+        { kind: "box", size: [w + o * 2, thick, len], at: [0, midY, -run / 2 + 0.03], color: OUTSIDE.roof, tilt: -angle, finish: "shingle" },
+        box([w + o * 2 + 0.02, 0.06, 0.16], [0, base + rise + 0.07, 0], OUTSIDE.roof, "shingle"),
+      ];
+    },
+  },
+  {
+    type: "chimney",
+    label: "Chimney",
+    group: "Other",
+    w: 0.7,
+    d: 0.6,
+    icon: "flame",
+    markerY: (h) => h,
+    // Tall enough to clear a two-storey roof; place it on the ground floor.
+    parts: (w, d, h) => {
+      const top = 2 * (h + 0.2) + 2.2;
+      return [box([w, top, d], [0, top / 2, 0], OUTSIDE.siding, "siding"), box([w + 0.1, 0.12, d + 0.1], [0, top + 0.06, 0], OUTSIDE.trim, "matte")];
     },
   },
   { type: "plant", label: "Plant", group: "Other", w: 0.45, d: 0.45, icon: "sun", markerY: () => 1.1, parts: (w) => [cyl(w * 0.35, 0.4, [0, 0.2, 0], C.terracotta, w * 0.28, 18), cyl(w * 0.5, 0.7, [0, 0.75, 0], C.green, w * 0.15, 10)] },

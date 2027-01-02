@@ -2,7 +2,8 @@ import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStanda
 import type { HousePlan, PlanDoor, PlanItem } from "../../api";
 import { CATALOG_BY_TYPE, FLOOR_BY_ID, type Part } from "./catalog";
 import { floorTexture } from "./floorPatterns";
-import { partGeometry, partMaterial } from "./materials";
+import { metricUVs, partGeometry, partMaterial } from "./materials";
+import { pointInPolygon } from "./geometry";
 import type { P2 } from "./geometry";
 
 export const WALL_THICKNESS = 0.12;
@@ -151,6 +152,9 @@ export function buildPlanScene(plan: HousePlan): Group {
   };
   const h = plan.wallHeight;
   const wallColor = "#ecebe7";
+  const ext = plan.exterior;
+  const outside = { siding: ext?.siding ?? wallColor, trim: ext?.trim ?? "#f6f6f4", roof: ext?.roof ?? ROOF_COLOR };
+  const sidingMat = ext ? partMaterial(ext.siding, "siding") : mat(wallColor);
   const glassMat = new MeshStandardMaterial({ color: "#a8d8ff", roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.35 });
 
   /** A wall-like box from a to b on the floor plan, between heights y0 and y1. */
@@ -159,6 +163,28 @@ export function buildPlanScene(plan: HousePlan): Group {
     const mesh = new Mesh(new BoxGeometry(len, y1 - y0, WALL_THICKNESS), mat(color));
     mesh.position.set((a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2);
     mesh.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return mesh;
+  };
+
+  /**
+   * A piece of wall whose outside face (the side with no room next to it) gets the siding, when outside
+   * colours are set. Inside faces stay plain.
+   */
+  const wall = (a: P2, b: P2, y0: number, y1: number, rooms: P2[][]) => {
+    const mesh = slab(a, b, y0, y1, wallColor);
+    if (!ext) return mesh;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = -(b[1] - a[1]) / len;
+    const nz = (b[0] - a[0]) / len;
+    const mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const inRoom = (p: P2) => rooms.some((r) => pointInPolygon(p, r));
+    const plusOut = !inRoom([mid[0] + nx * 0.25, mid[1] + nz * 0.25]);
+    const minusOut = !inRoom([mid[0] - nx * 0.25, mid[1] - nz * 0.25]);
+    if (!plusOut && !minusOut) return mesh;
+    metricUVs(mesh.geometry, 1.2);
+    const inside = mat(wallColor);
+    // Box faces: +x, -x, +y, -y, +z (left of a→b), -z (right of a→b).
+    (mesh as Mesh).material = [plusOut || minusOut ? sidingMat : inside, plusOut || minusOut ? sidingMat : inside, inside, inside, plusOut ? sidingMat : inside, minusOut ? sidingMat : inside];
     return mesh;
   };
 
@@ -176,7 +202,8 @@ export function buildPlanScene(plan: HousePlan): Group {
       const geo = new ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
       geo.rotateX(-Math.PI / 2); // shape (x, -z) → floor (x, z), extrusion upward
       const finish = FLOOR_BY_ID[r.floor] ?? FLOOR_BY_ID.oak!;
-      const floorMesh = new Mesh(geo, [mat(finish.color, 0.9, floorTexture(finish)), mat(finish.color, 0.9)]);
+      // With outside colours, the slab's edge (the band between storeys) shows as a trim board.
+      const floorMesh = new Mesh(geo, [mat(finish.color, 0.9, floorTexture(finish)), ext ? partMaterial(outside.trim, "matte") : mat(finish.color, 0.9)]);
       floorMesh.position.y = -thick;
       g.add(floorMesh);
     }
@@ -185,17 +212,19 @@ export function buildPlanScene(plan: HousePlan): Group {
     // floor's own slab sits 1.5 cm higher and covers this one, so the roof only shows over the top floor and
     // over the parts of lower floors with nothing above them (like a garage). The Walls slider cuts it away.
     for (const r of plan.rooms) {
-      if (r.level !== level.id) continue;
+      if (r.level !== level.id || r.openAbove) continue; // open to the floor above: no ceiling or roof
       const shape = new Shape(r.points.map(([x, z]) => ({ x, y: -z }) as never));
       const geo = new ExtrudeGeometry(shape, { depth: SLAB - 0.015, bevelEnabled: false });
       geo.rotateX(-Math.PI / 2);
-      const roof = new Mesh(geo, mat(ROOF_COLOR, 0.95));
+      metricUVs(geo, 1.6);
+      const roof = new Mesh(geo, partMaterial(outside.roof, "shingle"));
       roof.position.y = h;
       roof.name = "roof";
       g.add(roof);
     }
 
     const { walls, gaps, low } = wallSegments(plan, level.id);
+    const levelRooms = plan.rooms.filter((r) => r.level === level.id).map((r) => r.points);
     // Where a wall end meets another wall (a corner or a T), stretch it by half a wall's thickness so the
     // joint is closed. Ends at doorways and free ends stay exactly where they were drawn.
     const meets = (p: P2, self: WallSegment, list: { a: P2; b: P2 }[]) =>
@@ -211,31 +240,31 @@ export function buildPlanScene(plan: HousePlan): Group {
     };
     for (const w of walls) {
       const [a, b] = stretched(w, walls);
-      g.add(slab(a, b, 0, h, wallColor));
+      g.add(wall(a, b, 0, h, levelRooms));
     }
     for (const w of low) {
       const [a, b] = stretched(w, [...walls, ...low]);
-      g.add(slab(a, b, 0, w.height, wallColor));
+      g.add(wall(a, b, 0, w.height, levelRooms));
     }
     for (const gap of gaps) {
       if (gap.kind === "window") {
         // Wall below and above the window, with a pane of glass and a sill in between.
         const sill = Math.min(gap.sill ?? 0.9, h - 0.2);
         const top = Math.min(sill + (gap.height ?? 1.2), h);
-        if (sill > 0.01) g.add(slab(gap.a, gap.b, 0, sill, wallColor));
-        if (h - top > 0.01) g.add(slab(gap.a, gap.b, top, h, wallColor));
+        if (sill > 0.01) g.add(wall(gap.a, gap.b, 0, sill, levelRooms));
+        if (h - top > 0.01) g.add(wall(gap.a, gap.b, top, h, levelRooms));
         const glass = slab(gap.a, gap.b, sill, top, "#9fd4ff");
         glass.scale.z = 0.25;
         glass.material = glassMat;
         g.add(glass);
         if (sill > 0.05) {
-          const ledge = slab(gap.a, gap.b, sill - 0.03, sill, "#f6f6f4");
+          const ledge = slab(gap.a, gap.b, sill - 0.03, sill, outside.trim);
           ledge.scale.z = 1.5;
           g.add(ledge);
         }
       } else if (gap.kind !== "opening" && h > DOOR_HEIGHT + 0.02) {
         // The bit of wall above doors and doorways (wide openings have none).
-        g.add(slab(gap.a, gap.b, DOOR_HEIGHT, h, wallColor));
+        g.add(wall(gap.a, gap.b, DOOR_HEIGHT, h, levelRooms));
       }
     }
 
@@ -246,7 +275,7 @@ export function buildPlanScene(plan: HousePlan): Group {
       const ig = new Group();
       ig.position.set(it.x, 0, it.z);
       ig.rotation.y = (-it.rot * Math.PI) / 180;
-      for (const p of cat.parts(it.w, it.d, h)) addPart(ig, p);
+      for (const p of cat.parts(it.w, it.d, h)) addPart(ig, p, outside);
       g.add(ig);
     }
     root.add(g);
@@ -254,8 +283,9 @@ export function buildPlanScene(plan: HousePlan): Group {
   return root;
 }
 
-function addPart(parent: Group, p: Part) {
-  const mesh = new Mesh(partGeometry(p), partMaterial(p.color, p.finish));
+function addPart(parent: Group, p: Part, outside: { siding: string; trim: string; roof: string }) {
+  const color = p.color === "@siding" ? outside.siding : p.color === "@trim" ? outside.trim : p.color === "@roof" ? outside.roof : p.color;
+  const mesh = new Mesh(partGeometry(p), partMaterial(color, p.finish));
   mesh.position.set(...p.at);
   if (p.kind === "box" && p.tilt) mesh.rotation.x = p.tilt;
   parent.add(mesh);

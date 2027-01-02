@@ -73,6 +73,8 @@ export interface PlanRoom {
   /** Outline corners in order, [x, z] in meters. */
   points: [number, number][];
   floor: string;
+  /** Open to the floor above (a two-storey foyer or great room): no ceiling or roof over it. */
+  openAbove?: boolean;
 }
 /** door: has a door; doorway: no door, wall above; opening: no door, no wall above. angle = wall direction in degrees. */
 export interface PlanDoor {
@@ -115,6 +117,14 @@ export interface HousePlan {
   walls: PlanWall[];
   doors: PlanDoor[];
   items: PlanItem[];
+  /** Outside colours (hex). Missing: plain white walls and a grey roof. */
+  exterior?: PlanExterior;
+}
+
+export interface PlanExterior {
+  siding: string;
+  trim: string;
+  roof: string;
 }
 export interface HouseInfo {
   model: { present: boolean; bytes: number; updatedAt: string | null };
